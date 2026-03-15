@@ -1,0 +1,24 @@
+# {{ service_name }}
+
+> Owned by **{{ owner_team }}**
+
+## Development
+
+    go run .            # run locally
+    go test ./...       # run tests
+    make lint           # run linter
+    make docker-build   # build Docker image
+    make docker-run     # run in Docker container
+
+## Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ADDR`   | `:8080` | Listen address |
+
+## Endpoints
+
+| Method | Path      | Description   |
+|--------|-----------|---------------|
+| GET    | /healthz  | Liveness probe  |
+| GET    | /readyz   | Readiness probe |

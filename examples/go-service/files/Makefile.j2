@@ -1,0 +1,22 @@
+BINARY := {{ service_name }}
+IMAGE  := {{ service_name }}
+
+.PHONY: build test lint tidy docker-build docker-run
+
+build:
+	go build -o bin/$(BINARY) .
+
+test:
+	go test -race ./...
+
+lint:
+	golangci-lint run ./...
+
+tidy:
+	go mod tidy
+
+docker-build:
+	docker build -t $(IMAGE) .
+
+docker-run:
+	docker run --rm -p 8080:8080 $(IMAGE)

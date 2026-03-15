@@ -1,0 +1,37 @@
+[package]
+name = "tekton-cli"
+version = "0.1.0"
+edition = "2024"
+
+description = "Create projects from versioned git-hosted templates and keep them up to date"
+keywords = ["scaffolding", "templates", "codegen", "command-line"]
+categories = ["command-line-utilities", "development-tools", "template-engine"]
+license = "MIT"
+readme = "README.md"
+authors = []
+repository = "https://github.com/tekton-hub/tekton"
+homepage = "https://github.com/tekton-hub/tekton"
+
+include = ["src/**/*", "Cargo.toml", "LICENSE", "README.md", "CHANGELOG.md"]
+
+[[bin]]
+name = "tekton"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+toml_edit = { version = "0.22", features = ["serde"] }
+minijinja = "2"
+ureq = "3"
+dialoguer = "0.11"
+similar = "2"
+semver = { version = "1", features = ["serde"] }
+dirs = "6"
+owo-colors = "4"
+anyhow = "1"
+thiserror = "2"
+regex = "1"
+base64 = "0.22"
+url = "2"

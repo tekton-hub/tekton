@@ -1,0 +1,4 @@
+[[hooks]]
+name = "go mod tidy"
+exec = "go"
+args = ["mod", "tidy"]

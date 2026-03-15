@@ -1,0 +1,113 @@
+use std::collections::HashMap;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use minijinja::Environment;
+
+use super::types::TemplateMode;
+use crate::constants::{FILES_DIR, JINJA_ALT_EXT, JINJA_EXT};
+
+pub fn render_dir(
+    src: &Path,
+    dst: &Path,
+    vars: &HashMap<String, String>,
+    mode: &TemplateMode,
+) -> Result<()> {
+    let files_dir = src.join(FILES_DIR);
+    if !files_dir.exists() {
+        return Ok(());
+    }
+
+    walk_and_render(&files_dir, &files_dir, dst, vars, mode)
+}
+
+fn walk_and_render(
+    root: &Path,
+    current: &Path,
+    dst_root: &Path,
+    vars: &HashMap<String, String>,
+    mode: &TemplateMode,
+) -> Result<()> {
+    for entry in std::fs::read_dir(current).with_context(|| {
+        format!("failed to read directory: {}", current.display())
+    })? {
+        let entry = entry?;
+        let path = entry.path();
+
+        if path.is_dir() {
+            walk_and_render(root, &path, dst_root, vars, mode)?;
+        } else {
+            render_file(root, &path, dst_root, vars, mode)?;
+        }
+    }
+    Ok(())
+}
+
+fn render_file(
+    root: &Path,
+    src_file: &Path,
+    dst_root: &Path,
+    vars: &HashMap<String, String>,
+    mode: &TemplateMode,
+) -> Result<()> {
+    let relative = src_file.strip_prefix(root).context("path strip failed")?;
+    let is_template = is_template_file(src_file);
+
+    let dst_relative = if is_template {
+        strip_template_extension(relative)
+    } else {
+        relative.to_path_buf()
+    };
+
+    let dst_relative = render_path(&dst_relative, vars)
+        .with_context(|| format!("failed to render path: {}", dst_relative.display()))?;
+
+    let dst_file = dst_root.join(&dst_relative);
+
+    if let Some(parent) = dst_file.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create directory: {}", parent.display()))?;
+    }
+
+    if is_template || matches!(mode, TemplateMode::All) {
+        let content = std::fs::read_to_string(src_file)
+            .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
+        let rendered = apply_template(&content, vars)
+            .with_context(|| format!("failed to render: {}", src_file.display()))?;
+        std::fs::write(&dst_file, rendered)
+            .with_context(|| format!("failed to write: {}", dst_file.display()))?;
+    } else {
+        std::fs::copy(src_file, &dst_file)
+            .with_context(|| format!("failed to copy: {}", src_file.display()))?;
+    }
+
+    Ok(())
+}
+
+fn render_path(path: &Path, vars: &HashMap<String, String>) -> Result<std::path::PathBuf> {
+    let s = path.to_string_lossy();
+    let rendered = apply_template(&s, vars)?;
+    Ok(std::path::PathBuf::from(rendered))
+}
+
+fn apply_template(content: &str, vars: &HashMap<String, String>) -> Result<String> {
+    let mut env = Environment::new();
+    env.add_template("t", content).context("invalid template syntax")?;
+    let tmpl = env.get_template("t").unwrap();
+    tmpl.render(vars).context("template rendering failed")
+}
+
+fn is_template_file(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some(JINJA_EXT) | Some(JINJA_ALT_EXT)
+    )
+}
+
+fn strip_template_extension(path: &Path) -> std::path::PathBuf {
+    let stem = path.file_stem().unwrap_or_default();
+    match path.parent() {
+        Some(parent) if parent != Path::new("") => parent.join(stem),
+        _ => Path::new(stem).to_path_buf(),
+    }
+}

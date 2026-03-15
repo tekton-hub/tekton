@@ -1,0 +1,33 @@
+name = "go-service"
+description = "Basic Go HTTP service with structured logging and health check"
+
+# Files owned by the platform team; updated via tekton update.
+# All other files are never touched after init.
+platform_files = [
+  ".github/workflows/ci.yml",
+  "Dockerfile",
+  "Makefile",
+  ".golangci.yml",
+]
+
+template_mode = "extension"
+
+[[variables]]
+name = "service_name"
+description = "Service name (kebab-case, e.g. payment-service)"
+default = "my-service"
+
+[[variables]]
+name = "go_module"
+description = "Go module path (e.g. github.com/company/payment-service)"
+default = "github.com/company/my-service"
+
+[[variables]]
+name = "go_version"
+description = "Go version"
+default = "1.22"
+
+[[variables]]
+name = "owner_team"
+description = "Owning team name (used in labels and alerts)"
+default = "platform"
