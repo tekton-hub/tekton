@@ -27,9 +27,14 @@ fn apply_env_overrides(mut config: Config) -> Config {
 }
 
 pub fn config_path() -> std::path::PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join(".config")
-        .join(APP_NAME)
-        .join(CONFIG_TOML)
+    let config_home = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| std::path::PathBuf::from("."))
+                .join(".config")
+        });
+    config_home.join(APP_NAME).join(CONFIG_TOML)
 }

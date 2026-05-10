@@ -36,8 +36,12 @@ pub const GIT_SOURCE_PREFIX: &str = "git+";
 // Migration separator width
 pub const MIGRATION_SEPARATOR_WIDTH: usize = 60;
 
-/// Returns `~/.cache` on all platforms, ignoring OS-specific cache dirs.
 pub fn xdg_cache_dir() -> std::path::PathBuf {
+    if let Ok(dir) = std::env::var("XDG_CACHE_HOME") {
+        if !dir.is_empty() {
+            return std::path::PathBuf::from(dir);
+        }
+    }
     dirs::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join(".cache")
