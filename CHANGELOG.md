@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 
-## [unreleased](https://github.com/tekton-hub/tekton/releases/tag/vX.X.X) - XXXX-XX-XX
+## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.0.0...HEAD) - XXXX-XX-XX
 
 ### Changes
 _Changes of existing functionality_

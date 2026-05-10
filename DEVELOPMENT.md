@@ -29,3 +29,42 @@ This project follows [Semantic Versioning](https://semver.org):
 2. Apply the fix, bump the patch version, update `CHANGELOG.md`
 3. Open a PR into `master`
 4. Tag and publish as above
+
+
+
+---
+
+## Changelog Format
+
+`CHANGELOG.md` follows this structure. Every release gets its own section;
+unreleased work accumulates at the top.
+
+```markdown
+## [unreleased](https://github.com/tekton-hub/tekton/compare/vX.Y.Z...HEAD) - XXXX-XX-XX
+
+### Changes
+_Changes of existing functionality_
+
+### New Features
+
+### Bugfixes
+_For any bug fixes_
+
+### Security
+_Security vulnerabilities improvements_
+
+### Build/Testing/Packaging
+_All changes related to github actions, packages_
+
+### Other
+_Other cases_
+
+---
+
+## [vX.Y.Z](https://github.com/tekton-hub/tekton/releases/tag/vX.Y.Z) - XXXX-XX-XX
+```
+
+Rules:
+- Only include sections that have entries — omit empty ones
+- Use plain English, imperative mood: "Add X", "Fix Y", not "Added X", "Fixed Y"
+- Reference issues or PRs where relevant: `Fix crash on empty config (#12)`
