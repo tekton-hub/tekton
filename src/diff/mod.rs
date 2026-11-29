@@ -1,4 +1,4 @@
 pub mod compute;
 pub mod display;
 
-pub use compute::{FileDiff, FileStatus, compute};
+pub use compute::{FileDiff, FileStatus, TemplateVersion, compute};

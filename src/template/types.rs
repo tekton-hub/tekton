@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use crate::constants::GIT_SOURCE_PREFIX;
+use crate::constants::{GIT_SOURCE_PREFIX, TEMPLATE_TOML};
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct TemplateMeta {
@@ -13,6 +14,17 @@ pub struct TemplateMeta {
     pub template_mode: TemplateMode,
     #[serde(default)]
     pub variables: Vec<Variable>,
+}
+
+impl TemplateMeta {
+    /// Reads `template.toml` from the root of a template version.
+    pub fn load(template_dir: &Path) -> Result<Self> {
+        let path = template_dir.join(TEMPLATE_TOML);
+        let content = std::fs::read_to_string(&path)
+            .with_context(|| format!("template.toml not found: {}", path.display()))?;
+        toml::from_str(&content)
+            .with_context(|| format!("invalid template.toml: {}", path.display()))
+    }
 }
 
 #[derive(Debug, Deserialize, Clone, Default, PartialEq)]

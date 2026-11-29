@@ -11,7 +11,7 @@ _Changes of existing functionality_
 ### New Features
 
 ### Bugfixes
-_For any bug fixes_
+- Apply each update step with its own version's `platform_files` and `template_mode`, not the latest version's; a file managed only by an intermediate version is no longer skipped, and the base is rendered as `init` rendered it
 
 ### Security
 _Security vulnerabilities improvements_

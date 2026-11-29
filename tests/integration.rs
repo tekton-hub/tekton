@@ -713,3 +713,32 @@ fn update_refuses_platform_file_inside_git_dir() {
         "template planted a git hook"
     );
 }
+
+#[test]
+fn each_step_uses_platform_files_of_its_own_version() {
+    let repo = make_template_repo("step-platform-files");
+    let project = tmp_dir("step-platform-files-project");
+    let cache = isolated_cache("step-platform-files");
+    init_project(&repo, &project, &cache);
+
+    let with_ci = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", "ci.yml"]"#,
+    );
+    // 1.1.0 starts managing ci.yml; 1.2.0 hands it over to the project.
+    release(
+        &repo,
+        "1.1.0",
+        &[("template.toml", &with_ci), ("files/ci.yml", "on: push")],
+    );
+    release(&repo, "1.2.0", &[("template.toml", BASE_TEMPLATE_TOML)]);
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    assert_eq!(
+        fs::read_to_string(project.join("ci.yml")).unwrap(),
+        "on: push",
+        "ci.yml from 1.1.0 must be applied in its own step"
+    );
+}

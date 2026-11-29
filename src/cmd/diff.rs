@@ -5,12 +5,12 @@ use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
 use semver::Version;
 
-use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, source};
+use crate::template::{GitSource, TemplateMeta, source};
 use crate::update::{PlanInputs, UpdatePlan, build_plan, versions_between};
 
 pub fn run() -> Result<i32> {
@@ -48,7 +48,7 @@ pub fn run() -> Result<i32> {
     }
 
     let cache_root = template_cache_root();
-    let meta = load_meta(&cache_root, template_name, &latest)?;
+    let meta = TemplateMeta::load(&cache_root.join(template_name).join(latest.to_string()))?;
 
     // Same variables `update` would use, so the preview matches the update.
     let vars = prompt::collect_variables(&meta.variables, &project_config.vars, false)
@@ -60,8 +60,6 @@ pub fn run() -> Result<i32> {
         template_name,
         project_dir: &project_dir,
         template_cache_root: &cache_root,
-        platform_files: &meta.platform_files,
-        template_mode: &meta.template_mode,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
@@ -125,18 +123,4 @@ pub fn print_plan(plan: &UpdatePlan, show_diff: bool) {
 
 fn template_cache_root() -> PathBuf {
     xdg_cache_dir().join(APP_NAME).join(CACHE_TEMPLATES_DIR)
-}
-
-fn load_meta(
-    cache_root: &std::path::Path,
-    template_name: &str,
-    version: &Version,
-) -> Result<crate::template::TemplateMeta> {
-    let path = cache_root
-        .join(template_name)
-        .join(version.to_string())
-        .join(TEMPLATE_TOML);
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("template.toml not found: {}", path.display()))?;
-    toml::from_str(&content).context("invalid template.toml")
 }

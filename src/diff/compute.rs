@@ -26,21 +26,27 @@ pub struct FileDiff {
     pub local_content: Option<Vec<u8>>,
 }
 
+/// One cached template version and the rendering mode its `template.toml` declares.
+#[derive(Clone, Copy)]
+pub struct TemplateVersion<'a> {
+    pub dir: &'a Path,
+    pub mode: &'a TemplateMode,
+}
+
 pub fn compute(
-    old_template_dir: &Path,
-    new_template_dir: &Path,
+    old: TemplateVersion,
+    new: TemplateVersion,
     project_dir: &Path,
     platform_files: &[String],
     vars: &HashMap<String, String>,
-    mode: &TemplateMode,
 ) -> Result<Vec<FileDiff>> {
     let mut diffs = Vec::new();
 
     for file in platform_files {
         let relative = safe_path::relative(Path::new(file))?;
 
-        let old_content = materialize(old_template_dir, &relative, vars, mode)?;
-        let new_content = materialize(new_template_dir, &relative, vars, mode)?;
+        let old_content = materialize(old, &relative, vars)?;
+        let new_content = materialize(new, &relative, vars)?;
         let local_content = read_if_exists(&project_dir.join(&relative))?;
 
         // A local file already equal to the new content needs nothing, e.g. after
@@ -67,15 +73,14 @@ pub fn compute(
 /// The bytes `init` would write for `relative`, or `None` if the template
 /// version does not ship that file.
 fn materialize(
-    template_dir: &Path,
+    version: TemplateVersion,
     relative: &Path,
     vars: &HashMap<String, String>,
-    mode: &TemplateMode,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(src_file) = find_template_file(template_dir, relative)? else {
+    let Some(src_file) = find_template_file(version.dir, relative)? else {
         return Ok(None);
     };
-    if is_rendered(&src_file, mode) {
+    if is_rendered(&src_file, version.mode) {
         return Ok(Some(render_file_content(&src_file, vars)?.into_bytes()));
     }
     let bytes = std::fs::read(&src_file)
@@ -161,13 +166,19 @@ mod tests {
         write(&new_dir, "files/ci.yml", new);
         write(&project, "ci.yml", local);
 
+        let mode = TemplateMode::Extension;
         let mut diffs = compute(
-            &old_dir,
-            &new_dir,
+            TemplateVersion {
+                dir: &old_dir,
+                mode: &mode,
+            },
+            TemplateVersion {
+                dir: &new_dir,
+                mode: &mode,
+            },
             &project,
             &["ci.yml".to_string()],
             &HashMap::new(),
-            &TemplateMode::Extension,
         )
         .unwrap();
         diffs.remove(0)
@@ -196,19 +207,58 @@ mod tests {
     }
 
     #[test]
+    fn each_side_is_rendered_with_its_own_mode() {
+        let root = tmp_dir("per-version-mode");
+        let (old_dir, new_dir, project) =
+            (root.join("old"), root.join("new"), root.join("project"));
+        let workflow = b"run: echo ${{ github.ref }}";
+        write(&old_dir, "files/ci.yml", workflow);
+        write(&new_dir, "files/ci.yml", b"run: echo {{ 'changed' }}");
+        // init of the old version (mode = extension) copied the file verbatim.
+        write(&project, "ci.yml", workflow);
+
+        let diffs = compute(
+            TemplateVersion {
+                dir: &old_dir,
+                mode: &TemplateMode::Extension,
+            },
+            TemplateVersion {
+                dir: &new_dir,
+                mode: &TemplateMode::All,
+            },
+            &project,
+            &["ci.yml".to_string()],
+            &HashMap::new(),
+        )
+        .unwrap();
+
+        assert_eq!(diffs[0].status, FileStatus::Updated);
+        assert_eq!(
+            diffs[0].template_content.as_deref(),
+            Some(&b"run: echo changed"[..])
+        );
+    }
+
+    #[test]
     fn render_error_in_j2_file_is_fatal() {
         let root = tmp_dir("render-error");
         let (old_dir, new_dir) = (root.join("old"), root.join("new"));
         write(&old_dir, "files/Makefile", b"ok");
         write(&new_dir, "files/Makefile.j2", b"{% if %}");
 
+        let mode = TemplateMode::Extension;
         let result = compute(
-            &old_dir,
-            &new_dir,
+            TemplateVersion {
+                dir: &old_dir,
+                mode: &mode,
+            },
+            TemplateVersion {
+                dir: &new_dir,
+                mode: &mode,
+            },
             &root.join("project"),
             &["Makefile".to_string()],
             &HashMap::new(),
-            &TemplateMode::Extension,
         );
 
         assert!(result.is_err(), "a broken template must not be written raw");

@@ -7,13 +7,13 @@ use semver::Version;
 
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
-use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, source};
+use crate::template::{GitSource, TemplateMeta, source};
 use crate::update::plan::UpdateStep;
 use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
 
@@ -76,7 +76,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     }
 
     let cache_root = template_cache_root();
-    let meta = load_meta_for_version(&cache_root, template_name, &latest)?;
+    let meta = TemplateMeta::load(&cache_root.join(template_name).join(latest.to_string()))?;
 
     // `--yes` promises an unattended run, so it never blocks on a prompt either.
     let interactive = !args.yes && std::io::stdin().is_terminal();
@@ -86,8 +86,6 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         template_name,
         project_dir: &project_dir,
         template_cache_root: &cache_root,
-        platform_files: &meta.platform_files,
-        template_mode: &meta.template_mode,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
@@ -198,18 +196,6 @@ fn check_dirty_repo(project_dir: &std::path::Path, behavior: &DirtyRepoBehavior)
 
 fn template_cache_root() -> PathBuf {
     xdg_cache_dir().join(APP_NAME).join(CACHE_TEMPLATES_DIR)
-}
-
-fn load_meta_for_version(
-    cache_root: &std::path::Path,
-    template_name: &str,
-    version: &Version,
-) -> Result<crate::template::TemplateMeta> {
-    let template_dir = cache_root.join(template_name).join(version.to_string());
-    let path = template_dir.join(TEMPLATE_TOML);
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("template.toml not found: {}", path.display()))?;
-    toml::from_str(&content).context("invalid template.toml")
 }
 
 /// In non-interactive mode a locally modified platform file cannot be resolved

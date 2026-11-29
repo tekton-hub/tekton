@@ -5,8 +5,8 @@ use anyhow::{Result, ensure};
 use semver::Version;
 
 use crate::constants::MIGRATION_MD;
-use crate::diff::{FileDiff, compute};
-use crate::template::TemplateMode;
+use crate::diff::{FileDiff, TemplateVersion, compute};
+use crate::template::TemplateMeta;
 
 #[derive(Debug)]
 pub struct UpdateStep {
@@ -28,8 +28,6 @@ pub struct PlanInputs<'a> {
     pub template_name: &'a str,
     pub project_dir: &'a Path,
     pub template_cache_root: &'a Path,
-    pub platform_files: &'a [String],
-    pub template_mode: &'a TemplateMode,
     pub vars: &'a HashMap<String, String>,
 }
 
@@ -79,13 +77,22 @@ pub fn build_step(
         inputs.template_name,
         old_dir.display()
     );
+    // Each side is rendered with its own version's rules, and ownership comes
+    // from the version being applied: a file it no longer lists is left alone.
+    let old_meta = TemplateMeta::load(&old_dir)?;
+    let new_meta = TemplateMeta::load(&new_dir)?;
     let file_diffs = compute(
-        &old_dir,
-        &new_dir,
+        TemplateVersion {
+            dir: &old_dir,
+            mode: &old_meta.template_mode,
+        },
+        TemplateVersion {
+            dir: &new_dir,
+            mode: &new_meta.template_mode,
+        },
         inputs.project_dir,
-        inputs.platform_files,
+        &new_meta.platform_files,
         inputs.vars,
-        inputs.template_mode,
     )?;
 
     Ok(UpdateStep {

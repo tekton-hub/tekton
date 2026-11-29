@@ -7,7 +7,6 @@ use semver::Version;
 use crate::auth;
 use crate::cli::InitArgs;
 use crate::config::Config;
-use crate::constants::TEMPLATE_TOML;
 use crate::hooks;
 use crate::output;
 use crate::project;
@@ -31,7 +30,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
             let path = path
                 .canonicalize()
                 .with_context(|| format!("local template not found: {}", path.display()))?;
-            let meta = load_meta(&path)?;
+            let meta = TemplateMeta::load(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
             (path, meta, name, "local".to_string())
@@ -43,7 +42,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
                 &temp_cache_name(git_source, &version),
                 &version,
             )?;
-            let meta = load_meta(&template_dir)?;
+            let meta = TemplateMeta::load(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
             let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
@@ -158,13 +157,6 @@ fn resolve_version(source: &GitSource, requested: Option<&str>) -> Result<Versio
             .last()
             .context("no versions found for template")
     }
-}
-
-fn load_meta(template_dir: &Path) -> Result<TemplateMeta> {
-    let path = template_dir.join(TEMPLATE_TOML);
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("template.toml not found in: {}", template_dir.display()))?;
-    toml::from_str(&content).context("invalid template.toml")
 }
 
 /// When init is called without a name, we fetch under a temp name, then rename the cache
