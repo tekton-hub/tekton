@@ -1,4 +1,5 @@
 use std::env;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -7,11 +8,13 @@ use semver::Version;
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
 use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
 use crate::template::{GitSource, source};
+use crate::update::plan::UpdateStep;
 use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
@@ -75,8 +78,10 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let cache_root = template_cache_root();
     let meta = load_meta_for_version(&cache_root, template_name, &latest)?;
 
+    // `--yes` promises an unattended run, so it never blocks on a prompt either.
+    let interactive = !args.yes && std::io::stdin().is_terminal();
     // Collected before planning so the preview renders new variables too.
-    let vars = prompt::collect_variables(&meta.variables, &project_config.vars)?;
+    let vars = prompt::collect_variables(&meta.variables, &project_config.vars, interactive)?;
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
@@ -91,8 +96,13 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         return Ok(());
     }
 
-    if !args.yes && !prompt::display_and_confirm(&plan)? {
-        bail!("update cancelled");
+    if !args.yes {
+        if !interactive {
+            bail!("no terminal to confirm the update; pass --yes to apply it non-interactively");
+        }
+        if !prompt::display_and_confirm(&plan)? {
+            bail!("update cancelled");
+        }
     }
 
     // Each step is re-planned against the files the previous step left behind,
@@ -110,6 +120,9 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         }
 
         let step = build_step(&inputs, previous, version)?;
+        if !interactive {
+            ensure_no_conflicts(&step, previous)?;
+        }
         apply_files(&step, &project_dir)?;
         project::update_vars(&project_dir, &vars)?;
         project::update_version(&project_dir, &version.to_string())?;
@@ -178,4 +191,24 @@ fn load_meta_for_version(
     let content = std::fs::read_to_string(&path)
         .with_context(|| format!("template.toml not found: {}", path.display()))?;
     toml::from_str(&content).context("invalid template.toml")
+}
+
+/// In non-interactive mode a locally modified platform file cannot be resolved
+/// by asking, so the step is refused before any of its files are written.
+fn ensure_no_conflicts(step: &UpdateStep, previous: &Version) -> Result<()> {
+    let conflicts: Vec<&str> = step
+        .file_diffs
+        .iter()
+        .filter(|diff| diff.status == FileStatus::LocallyModified)
+        .map(|diff| diff.path.as_str())
+        .collect();
+    if conflicts.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "cannot apply {} non-interactively: locally modified platform files: {}. \
+         Project left at {previous}; run `tekton update` in a terminal to resolve them",
+        step.version,
+        conflicts.join(", ")
+    )
 }

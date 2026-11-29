@@ -436,7 +436,6 @@ fn init_rejects_dynamic_path_outside_target() {
 }
 
 #[test]
-#[ignore = "B7/B30: variables added in a new version are rendered empty and cannot be supplied without a TTY"]
 fn update_renders_variable_added_in_new_version() {
     let repo = make_template_repo("new-var");
     let project = tmp_dir("new-var-project");
@@ -528,5 +527,55 @@ fn failed_post_update_hook_records_applied_step() {
     assert!(
         makefile.contains("-race"),
         "Makefile must be at 1.2.0: {makefile}"
+    );
+}
+
+#[test]
+fn non_interactive_update_refuses_locally_modified_file() {
+    let repo = make_template_repo("conflict-yes");
+    let project = tmp_dir("conflict-yes-project");
+    let cache = isolated_cache("conflict-yes");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    let local_edit = "build:\n\tgo build -tags local ./...";
+    fs::write(project.join("Makefile"), local_edit).unwrap();
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(
+        !output.status.success(),
+        "a conflict must fail a non-interactive update"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Makefile"),
+        "error must name the file: {stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        local_edit
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.0.0\""),
+        "version must not move: {project_toml}"
+    );
+}
+
+#[test]
+fn update_without_terminal_requires_yes() {
+    let repo = make_template_repo("needs-yes");
+    let project = tmp_dir("needs-yes-project");
+    let cache = isolated_cache("needs-yes");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+
+    let output = run_tekton(&["update", "--no-hooks"], &project, &cache);
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--yes"),
+        "error must suggest --yes: {stderr}"
     );
 }

@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -55,7 +56,8 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     }
 
     let overrides = args.vars_map();
-    let vars = prompt::collect_variables(&meta.variables, &overrides)?;
+    let vars =
+        prompt::collect_variables(&meta.variables, &overrides, std::io::stdin().is_terminal())?;
 
     render::render_dir(&final_dir, directory, &vars, &meta.template_mode)?;
 

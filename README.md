@@ -147,12 +147,21 @@ tekton update --dry-run
 
 | Flag | Description |
 |------|-------------|
-| `--yes` | Apply without interactive confirmation |
+| `--yes` | Apply without any prompts (for CI); see below |
 | `--dry-run` | Show a unified diff of all changes without applying anything |
 | `--version VERSION` | Update to a specific version instead of the latest |
 | `--no-hooks` | Skip pre- and post-update hooks |
 
 Only files listed in `platform_files` are ever modified. Files you own are never touched unless they conflict with a platform file change, in which case you are prompted.
+
+Each version is applied and recorded in `project.toml` one at a time, so an interrupted update leaves the project at the last fully applied version and can simply be re-run.
+
+With `--yes`, or when no terminal is attached, `tekton update` never prompts:
+
+- a variable introduced by a new template version takes its `default`; if it has none, the update fails and names the variable — add it under `[vars]` in `project.toml`;
+- a platform file you modified locally stops the update before that version is written, listing the files; resolve them by running `tekton update` in a terminal.
+
+Without `--yes` and without a terminal, the update refuses to start.
 
 ### `tekton diff`
 
