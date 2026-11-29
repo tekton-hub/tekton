@@ -1,3 +1,4 @@
+pub mod cache;
 pub mod copy;
 pub mod render;
 pub mod source;

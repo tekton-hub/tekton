@@ -6,7 +6,7 @@ use semver::Version;
 
 use crate::constants::MIGRATION_MD;
 use crate::diff::{FileDiff, TemplateVersion, compute};
-use crate::template::TemplateMeta;
+use crate::template::{GitSource, TemplateMeta, cache};
 
 #[derive(Debug)]
 pub struct UpdateStep {
@@ -27,7 +27,7 @@ pub struct UpdatePlan {
 pub struct PlanInputs<'a> {
     pub template_name: &'a str,
     pub project_dir: &'a Path,
-    pub template_cache_root: &'a Path,
+    pub source: &'a GitSource,
     pub vars: &'a HashMap<String, String>,
 }
 
@@ -62,14 +62,8 @@ pub fn build_step(
     previous_version: &Version,
     version: &Version,
 ) -> Result<UpdateStep> {
-    let version_dir = |v: &Version| {
-        inputs
-            .template_cache_root
-            .join(inputs.template_name)
-            .join(v.to_string())
-    };
-    let old_dir = version_dir(previous_version);
-    let new_dir = version_dir(version);
+    let old_dir = cache::version_dir(inputs.source, inputs.template_name, previous_version);
+    let new_dir = cache::version_dir(inputs.source, inputs.template_name, version);
 
     ensure!(
         old_dir.exists(),

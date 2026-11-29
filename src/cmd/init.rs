@@ -45,7 +45,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
             let meta = TemplateMeta::load(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
-            let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
+            let final_dir = ensure_cached_under_name(git_source, &template_dir, &name, &version)?;
             (final_dir, meta, name, version.to_string())
         }
     };
@@ -169,49 +169,16 @@ fn temp_cache_name(source: &GitSource, version: &Version) -> String {
     format!("_tmp_{version}_{url_hash:x}")
 }
 
+/// Re-files a template fetched under a temporary name to its real name.
 fn ensure_cached_under_name(
+    source: &GitSource,
     current: &Path,
     name: &str,
     version: &Version,
 ) -> Result<std::path::PathBuf> {
-    use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
-
-    let target = xdg_cache_dir()
-        .join(APP_NAME)
-        .join(CACHE_TEMPLATES_DIR)
-        .join(name)
-        .join(version.to_string());
-
-    if target == current {
-        return Ok(target);
+    let target = template::cache::version_dir(source, name, version);
+    if target != current {
+        template::cache::move_into_cache(current, &target)?;
     }
-
-    if !target.exists() {
-        std::fs::create_dir_all(target.parent().unwrap())
-            .context("failed to create cache directory")?;
-        // try rename first (same filesystem), fall back to copy
-        if std::fs::rename(current, &target).is_err() {
-            copy_dir(current, &target)?;
-            std::fs::remove_dir_all(current).ok();
-        }
-    } else {
-        // already cached under real name — remove the temp entry
-        std::fs::remove_dir_all(current).ok();
-    }
-
     Ok(target)
-}
-
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let dst_path = dst.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &dst_path)?;
-        } else {
-            std::fs::copy(entry.path(), dst_path)?;
-        }
-    }
-    Ok(())
 }

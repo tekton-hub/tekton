@@ -11,6 +11,8 @@ _Changes of existing functionality_
 ### New Features
 
 ### Bugfixes
+- Key the template cache by source URL, so a fork with the same template name and version no longer reuses the upstream's cached files. Templates cached by earlier versions are fetched again once
+- Fall back to copying when the template cache is on a different filesystem than the temp directory
 - Apply each update step with its own version's `platform_files` and `template_mode`, not the latest version's; a file managed only by an intermediate version is no longer skipped, and the base is rendered as `init` rendered it
 
 ### Security

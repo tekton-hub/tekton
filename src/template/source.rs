@@ -6,8 +6,7 @@ use semver::Version;
 
 use super::types::GitSource;
 use crate::constants::{
-    APP_NAME, CACHE_TEMPLATES_DIR, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH,
-    GIT_TAG_PEELING_SUFFIX, xdg_cache_dir,
+    APP_NAME, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH, GIT_TAG_PEELING_SUFFIX,
 };
 use crate::registry::version_cache::VersionEntry;
 
@@ -73,7 +72,7 @@ pub fn fetch_version(
     template_name: &str,
     version: &Version,
 ) -> Result<PathBuf> {
-    let cache = cached_path(template_name, version);
+    let cache = super::cache::version_dir(source, template_name, version);
 
     if cache.exists() {
         return Ok(cache);
@@ -84,17 +83,7 @@ pub fn fetch_version(
     clone_at_tag(&source.repo_url, version, &tmp)?;
     crate::output::progress_done(&format!("\r✓ Fetched {template_name} {version}   "));
 
-    std::fs::create_dir_all(cache.parent().unwrap())
-        .context("failed to create template cache directory")?;
-
-    // Use rename; if it fails because another process already populated the cache, use that.
-    if let Err(e) = std::fs::rename(&tmp, &cache) {
-        std::fs::remove_dir_all(&tmp).ok();
-        if !cache.exists() {
-            return Err(e)
-                .with_context(|| format!("failed to move template to cache: {}", cache.display()));
-        }
-    }
+    super::cache::move_into_cache(&tmp, &cache)?;
 
     Ok(cache)
 }
@@ -194,14 +183,6 @@ fn try_clone(repo_url: &str, tag: &str, dest: &Path) -> Result<()> {
     }
 
     Ok(())
-}
-
-fn cached_path(template_name: &str, version: &Version) -> PathBuf {
-    xdg_cache_dir()
-        .join(APP_NAME)
-        .join(CACHE_TEMPLATES_DIR)
-        .join(template_name)
-        .join(version.to_string())
 }
 
 fn bare_clone_dir(name: &str) -> PathBuf {

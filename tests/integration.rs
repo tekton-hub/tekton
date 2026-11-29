@@ -742,3 +742,27 @@ fn each_step_uses_platform_files_of_its_own_version() {
         "ci.yml from 1.1.0 must be applied in its own step"
     );
 }
+
+#[test]
+fn fork_with_same_name_and_version_does_not_reuse_upstream_cache() {
+    let upstream = make_template_repo("cache-upstream");
+    let fork = make_template_repo("cache-fork");
+    write(
+        &fork,
+        "files/Makefile",
+        "build:\n\tgo build -tags fork ./...",
+    );
+    git(&fork, &["commit", "-qam", "fork change"]);
+    git(&fork, &["tag", "-f", "1.0.0"]);
+    let cache = isolated_cache("cache-fork");
+
+    init_project(&upstream, &tmp_dir("cache-upstream-project"), &cache);
+    let fork_project = tmp_dir("cache-fork-project");
+    init_project(&fork, &fork_project, &cache);
+
+    let makefile = fs::read_to_string(fork_project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-tags fork"),
+        "fork got upstream's cached files: {makefile}"
+    );
+}

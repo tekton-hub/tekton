@@ -1,19 +1,17 @@
 use std::env;
 use std::io::IsTerminal;
-use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use semver::Version;
 
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
-use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, TemplateMeta, source};
+use crate::template::{GitSource, TemplateMeta, cache, source};
 use crate::update::plan::UpdateStep;
 use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
 
@@ -75,8 +73,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         source::fetch_version(&source_url, template_name, version)?;
     }
 
-    let cache_root = template_cache_root();
-    let meta = TemplateMeta::load(&cache_root.join(template_name).join(latest.to_string()))?;
+    let meta = TemplateMeta::load(&cache::version_dir(&source_url, template_name, &latest))?;
 
     // `--yes` promises an unattended run, so it never blocks on a prompt either.
     let interactive = !args.yes && std::io::stdin().is_terminal();
@@ -85,7 +82,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
-        template_cache_root: &cache_root,
+        source: &source_url,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
@@ -110,7 +107,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let hooks_enabled = config.hooks_enabled && !args.no_hooks;
     let mut previous = &current;
     for version in &steps {
-        let step_dir = cache_root.join(template_name).join(version.to_string());
+        let step_dir = cache::version_dir(&source_url, template_name, version);
 
         // Refuse before the pre-update hook runs, so a refused step has no side
         // effects at all; the step is re-planned after the hook below.
@@ -192,10 +189,6 @@ fn check_dirty_repo(project_dir: &std::path::Path, behavior: &DirtyRepoBehavior)
         }
         DirtyRepoBehavior::Ignore => Ok(()),
     }
-}
-
-fn template_cache_root() -> PathBuf {
-    xdg_cache_dir().join(APP_NAME).join(CACHE_TEMPLATES_DIR)
 }
 
 /// In non-interactive mode a locally modified platform file cannot be resolved

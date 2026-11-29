@@ -1,16 +1,14 @@
 use std::env;
-use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
 use semver::Version;
 
-use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, TemplateMeta, source};
+use crate::template::{GitSource, TemplateMeta, cache, source};
 use crate::update::{PlanInputs, UpdatePlan, build_plan, versions_between};
 
 pub fn run() -> Result<i32> {
@@ -47,8 +45,7 @@ pub fn run() -> Result<i32> {
         source::fetch_version(&source_url, template_name, version)?;
     }
 
-    let cache_root = template_cache_root();
-    let meta = TemplateMeta::load(&cache_root.join(template_name).join(latest.to_string()))?;
+    let meta = TemplateMeta::load(&cache::version_dir(&source_url, template_name, &latest))?;
 
     // Same variables `update` would use, so the preview matches the update.
     let vars = prompt::collect_variables(&meta.variables, &project_config.vars, false)
@@ -59,7 +56,7 @@ pub fn run() -> Result<i32> {
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
-        template_cache_root: &cache_root,
+        source: &source_url,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
@@ -119,8 +116,4 @@ pub fn print_plan(plan: &UpdatePlan, show_diff: bool) {
 
         println!();
     }
-}
-
-fn template_cache_root() -> PathBuf {
-    xdg_cache_dir().join(APP_NAME).join(CACHE_TEMPLATES_DIR)
 }
