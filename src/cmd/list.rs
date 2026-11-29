@@ -109,8 +109,10 @@ fn load_one(
 }
 
 fn resolve_inline_version(name: &str, source: &str, cached: bool) -> String {
-    let git_source = GitSource::parse(source).filter(|_| !cached);
-    if let Some(Ok(entries)) = git_source.map(|src| fetch_versions_with_dates(&src, name)) {
+    if !cached
+        && let Some(git_source) = GitSource::parse(source)
+        && let Ok(entries) = fetch_versions_with_dates(&git_source, name)
+    {
         let _ = version_cache::save(name, &entries);
     }
 

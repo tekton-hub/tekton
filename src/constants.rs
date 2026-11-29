@@ -37,9 +37,8 @@ pub const GIT_SOURCE_PREFIX: &str = "git+";
 pub const MIGRATION_SEPARATOR_WIDTH: usize = 60;
 
 pub fn xdg_cache_dir() -> std::path::PathBuf {
-    if let Some(dir) = std::env::var("XDG_CACHE_HOME")
-        .ok()
-        .filter(|dir| !dir.is_empty())
+    if let Ok(dir) = std::env::var("XDG_CACHE_HOME")
+        && !dir.is_empty()
     {
         return std::path::PathBuf::from(dir);
     }
