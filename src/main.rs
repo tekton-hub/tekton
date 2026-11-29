@@ -1,8 +1,8 @@
 mod auth;
-mod constants;
 mod cli;
 mod cmd;
 mod config;
+mod constants;
 mod diff;
 mod hooks;
 mod output;

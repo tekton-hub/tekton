@@ -84,7 +84,8 @@ mod tests {
 
     #[test]
     fn parses_multiple_machines() {
-        let content = "machine github.com login u1 password p1\nmachine gitlab.com login u2 password p2";
+        let content =
+            "machine github.com login u1 password p1\nmachine gitlab.com login u2 password p2";
         let creds = parse(content);
         assert!(creds.contains_key("github.com"));
         assert!(creds.contains_key("gitlab.com"));

@@ -15,7 +15,10 @@ pub fn print_unified(diff: &FileDiff) {
         (format!("a/{}", diff.path), format!("b/{}", diff.path))
     };
 
-    println!("{}", format!("diff --git a/{} b/{}", diff.path, diff.path).bold());
+    println!(
+        "{}",
+        format!("diff --git a/{} b/{}", diff.path, diff.path).bold()
+    );
     println!("{}", format!("--- {header_old}").bold());
     println!("{}", format!("+++ {header_new}").bold());
 
@@ -25,17 +28,26 @@ pub fn print_unified(diff: &FileDiff) {
         let old_start = group.first().unwrap().old_range().start + 1;
         let new_start = group.first().unwrap().new_range().start + 1;
 
-        let old_len: usize = group.iter().map(|op| match op.tag() {
-            DiffTag::Equal | DiffTag::Delete | DiffTag::Replace => op.old_range().len(),
-            DiffTag::Insert => 0,
-        }).sum();
+        let old_len: usize = group
+            .iter()
+            .map(|op| match op.tag() {
+                DiffTag::Equal | DiffTag::Delete | DiffTag::Replace => op.old_range().len(),
+                DiffTag::Insert => 0,
+            })
+            .sum();
 
-        let new_len: usize = group.iter().map(|op| match op.tag() {
-            DiffTag::Equal | DiffTag::Insert | DiffTag::Replace => op.new_range().len(),
-            DiffTag::Delete => 0,
-        }).sum();
+        let new_len: usize = group
+            .iter()
+            .map(|op| match op.tag() {
+                DiffTag::Equal | DiffTag::Insert | DiffTag::Replace => op.new_range().len(),
+                DiffTag::Delete => 0,
+            })
+            .sum();
 
-        println!("{}", format!("@@ -{old_start},{old_len} +{new_start},{new_len} @@").cyan());
+        println!(
+            "{}",
+            format!("@@ -{old_start},{old_len} +{new_start},{new_len} @@").cyan()
+        );
 
         for op in &group {
             for change in text_diff.iter_changes(op) {
@@ -44,7 +56,7 @@ pub fn print_unified(diff: &FileDiff) {
                 match change.tag() {
                     ChangeTag::Insert => println!("{}", format!("+{line}").green()),
                     ChangeTag::Delete => println!("{}", format!("-{line}").red()),
-                    ChangeTag::Equal  => println!(" {line}"),
+                    ChangeTag::Equal => println!(" {line}"),
                 }
             }
         }

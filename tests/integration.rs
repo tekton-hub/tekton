@@ -146,9 +146,18 @@ fn init_creates_project_from_local_template() {
     let project_toml = dest.join("project.toml");
     assert!(project_toml.exists(), "project.toml not found");
     let project_content = fs::read_to_string(&project_toml).unwrap();
-    assert!(project_content.contains("go-service"), "template name missing from project.toml");
-    assert!(project_content.contains("1.0.0"), "version missing from project.toml");
-    assert!(project_content.contains("payment"), "var missing from project.toml");
+    assert!(
+        project_content.contains("go-service"),
+        "template name missing from project.toml"
+    );
+    assert!(
+        project_content.contains("1.0.0"),
+        "version missing from project.toml"
+    );
+    assert!(
+        project_content.contains("payment"),
+        "var missing from project.toml"
+    );
 }
 
 #[test]

@@ -4,7 +4,7 @@ use anyhow::Result;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR};
+use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VersionEntry {
@@ -31,14 +31,16 @@ pub fn save(name: &str, entries: &[VersionEntry]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let cache = Cache { versions: entries.to_vec() };
+    let cache = Cache {
+        versions: entries.to_vec(),
+    };
     std::fs::write(&path, toml::to_string(&cache)?)?;
     Ok(())
 }
 
-
 pub fn latest_version(name: &str) -> Option<String> {
-    load(name)?.into_iter()
+    load(name)?
+        .into_iter()
         .filter_map(|e| Version::parse(&e.version).ok().map(|v| (v, e.date)))
         .max_by(|(a, _), (b, _)| a.cmp(b))
         .map(|(v, _)| v.to_string())

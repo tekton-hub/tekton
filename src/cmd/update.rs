@@ -1,16 +1,16 @@
 use std::env;
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use semver::Version;
 
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
-use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML};
+use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{source, GitSource};
+use crate::template::{GitSource, source};
 use crate::update::{apply_step, build_plan, versions_between};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
@@ -20,22 +20,34 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     check_dirty_repo(&project_dir, &config.on_dirty_repo)?;
 
     if project_config.tekton.version == "local" {
-        output::warning("this project was initialized from a local template — update is not available");
+        output::warning(
+            "this project was initialized from a local template — update is not available",
+        );
         return Ok(());
     }
 
-    let source_url = GitSource::parse(&project_config.tekton.source)
-        .with_context(|| format!("invalid source in project.toml: {}", project_config.tekton.source))?;
+    let source_url = GitSource::parse(&project_config.tekton.source).with_context(|| {
+        format!(
+            "invalid source in project.toml: {}",
+            project_config.tekton.source
+        )
+    })?;
 
-    let current = Version::parse(&project_config.tekton.version)
-        .with_context(|| format!("invalid version in project.toml: {}", project_config.tekton.version))?;
+    let current = Version::parse(&project_config.tekton.version).with_context(|| {
+        format!(
+            "invalid version in project.toml: {}",
+            project_config.tekton.version
+        )
+    })?;
 
     let template_name = &project_config.tekton.template;
     let versions = source::available_versions(&source_url)?;
 
     let latest = if let Some(v) = &args.version {
         let parsed = Version::parse(v).with_context(|| format!("invalid --version: {v}"))?;
-        versions.iter().find(|ver| *ver == &parsed)
+        versions
+            .iter()
+            .find(|ver| *ver == &parsed)
             .with_context(|| format!("version {v} not found for template '{template_name}'"))?
             .clone()
     } else {
@@ -81,14 +93,19 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     }
 
     for step in &plan.steps {
-        let step_dir = cache_root.join(template_name).join(step.version.to_string());
+        let step_dir = cache_root
+            .join(template_name)
+            .join(step.version.to_string());
 
-        let new_vars = prompt::collect_variables(
-            &meta.variables,
-            &project_config.vars,
+        let new_vars = prompt::collect_variables(&meta.variables, &project_config.vars)?;
+
+        apply_step(
+            step,
+            &step_dir,
+            &project_dir,
+            &new_vars,
+            config.hooks_enabled && !args.no_hooks,
         )?;
-
-        apply_step(step, &step_dir, &project_dir, &new_vars, config.hooks_enabled && !args.no_hooks)?;
         project::update_vars(&project_dir, &new_vars)?;
     }
 

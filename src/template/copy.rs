@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 pub fn prepare_destination(dir: &Path, force: bool) -> Result<()> {
     if dir.exists() {

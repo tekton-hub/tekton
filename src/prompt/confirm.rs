@@ -2,8 +2,8 @@ use anyhow::Result;
 use dialoguer::Select;
 use dialoguer::theme::ColorfulTheme;
 
-use crate::diff::display;
 use crate::diff::FileDiff;
+use crate::diff::display;
 
 pub fn resolve_conflict(diff: &FileDiff) -> Result<bool> {
     loop {

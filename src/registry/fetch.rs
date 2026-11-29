@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use url::Url;
 
 use crate::auth;
@@ -25,7 +25,10 @@ fn download(url: &str, auth_env: &auth::AuthEnv, netrc_path: Option<&str>) -> Re
     }
 
     let response = request.call().context("HTTP request failed")?;
-    response.into_body().read_to_string().context("failed to read response body")
+    response
+        .into_body()
+        .read_to_string()
+        .context("failed to read response body")
 }
 
 fn credential_for(

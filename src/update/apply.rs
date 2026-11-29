@@ -30,11 +30,7 @@ pub fn apply_step(
             FileStatus::LocallyModified => {
                 let accept = prompt::resolve_conflict(diff)?;
                 if accept {
-                    write_platform_file(
-                        project_dir,
-                        &diff.path,
-                        diff.template_content.as_deref(),
-                    )?;
+                    write_platform_file(project_dir, &diff.path, diff.template_content.as_deref())?;
                 } else {
                     output::info(&format!("skipped: {}", diff.path));
                 }
@@ -62,8 +58,9 @@ fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&str>
     }
 
     match content {
-        Some(c) => std::fs::write(&dst, c)
-            .with_context(|| format!("failed to write: {}", dst.display())),
+        Some(c) => {
+            std::fs::write(&dst, c).with_context(|| format!("failed to write: {}", dst.display()))
+        }
         None => {
             if dst.exists() {
                 std::fs::remove_file(&dst)

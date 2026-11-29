@@ -15,9 +15,18 @@ pub fn display_if_present(template_dir: &Path) {
         Err(_) => return,
     };
 
-    println!("\n{}", "═".repeat(MIGRATION_SEPARATOR_WIDTH).yellow().bold());
-    println!("{}", "  MIGRATION REQUIRED — read carefully".yellow().bold());
-    println!("{}\n", "═".repeat(MIGRATION_SEPARATOR_WIDTH).yellow().bold());
+    println!(
+        "\n{}",
+        "═".repeat(MIGRATION_SEPARATOR_WIDTH).yellow().bold()
+    );
+    println!(
+        "{}",
+        "  MIGRATION REQUIRED — read carefully".yellow().bold()
+    );
+    println!(
+        "{}\n",
+        "═".repeat(MIGRATION_SEPARATOR_WIDTH).yellow().bold()
+    );
     println!("{content}");
     println!("{}", "═".repeat(MIGRATION_SEPARATOR_WIDTH).yellow().bold());
 }

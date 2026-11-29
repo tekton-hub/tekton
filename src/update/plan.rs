@@ -5,7 +5,7 @@ use anyhow::Result;
 use semver::Version;
 
 use crate::constants::MIGRATION_MD;
-use crate::diff::{compute, FileDiff};
+use crate::diff::{FileDiff, compute};
 
 #[derive(Debug)]
 pub struct UpdateStep {
@@ -36,8 +36,12 @@ pub fn build(
     let mut previous_version = from_version.clone();
 
     for version in versions {
-        let old_dir = template_cache_root.join(template_name).join(previous_version.to_string());
-        let new_dir = template_cache_root.join(template_name).join(version.to_string());
+        let old_dir = template_cache_root
+            .join(template_name)
+            .join(previous_version.to_string());
+        let new_dir = template_cache_root
+            .join(template_name)
+            .join(version.to_string());
 
         let file_diffs = if old_dir.exists() {
             compute(&old_dir, &new_dir, project_dir, platform_files, vars)?

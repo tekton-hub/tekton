@@ -4,7 +4,10 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "tekton", about = "Project scaffolding and template update tool")]
+#[command(
+    name = "tekton",
+    about = "Project scaffolding and template update tool"
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,

@@ -10,8 +10,7 @@ use crate::constants::PROJECT_TOML;
 pub fn create(project_dir: &Path, config: &ProjectConfig) -> Result<()> {
     let content = toml::to_string_pretty(config).context("failed to serialize project.toml")?;
     let path = project_dir.join(PROJECT_TOML);
-    std::fs::write(&path, content)
-        .with_context(|| format!("failed to write: {}", path.display()))
+    std::fs::write(&path, content).with_context(|| format!("failed to write: {}", path.display()))
 }
 
 pub fn update_version(project_dir: &Path, version: &str) -> Result<()> {

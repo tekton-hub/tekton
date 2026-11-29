@@ -5,7 +5,7 @@ use owo_colors::OwoColorize;
 use semver::Version;
 
 use crate::project;
-use crate::template::{source, GitSource};
+use crate::template::{GitSource, source};
 
 pub fn run() -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -13,7 +13,11 @@ pub fn run() -> Result<()> {
 
     let tekton = &project_config.tekton;
 
-    println!("{:<10} {}", "Template:".dimmed(), tekton.template.cyan().bold());
+    println!(
+        "{:<10} {}",
+        "Template:".dimmed(),
+        tekton.template.cyan().bold()
+    );
     println!("{:<10} {}", "Source:".dimmed(), tekton.source.dimmed());
 
     if tekton.version == "local" {

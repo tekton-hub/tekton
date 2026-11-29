@@ -5,12 +5,12 @@ use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
 use semver::Version;
 
-use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML};
-use crate::diff::{display, FileStatus};
+use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
-use crate::template::{source, GitSource};
-use crate::update::{build_plan, versions_between, UpdatePlan};
+use crate::template::{GitSource, source};
+use crate::update::{UpdatePlan, build_plan, versions_between};
 
 pub fn run() -> Result<i32> {
     let project_dir = env::current_dir().context("failed to get current directory")?;

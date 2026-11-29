@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input};
 use owo_colors::OwoColorize;
@@ -17,13 +17,26 @@ struct ScaffoldVar {
 }
 
 pub fn run(args: &ExtractArgs) -> Result<()> {
-    let source = args.source.canonicalize()
+    let source = args
+        .source
+        .canonicalize()
         .with_context(|| format!("source directory not found: {}", args.source.display()))?;
 
-    let output = args.output.clone().unwrap_or_else(|| PathBuf::from("template"));
+    let output = args
+        .output
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("template"));
 
-    if output.exists() && output.read_dir().map(|mut d| d.next().is_some()).unwrap_or(false) {
-        bail!("output directory '{}' already exists and is not empty", output.display());
+    if output.exists()
+        && output
+            .read_dir()
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+    {
+        bail!(
+            "output directory '{}' already exists and is not empty",
+            output.display()
+        );
     }
 
     let theme = ColorfulTheme::default();
@@ -40,7 +53,10 @@ pub fn run(args: &ExtractArgs) -> Result<()> {
 
     let all_files = collect_files(&source)?;
 
-    println!("{}", format!("\nCopying {} file(s) ...", all_files.len()).dimmed());
+    println!(
+        "{}",
+        format!("\nCopying {} file(s) ...", all_files.len()).dimmed()
+    );
 
     for file in &all_files {
         let rel = file.strip_prefix(&source).unwrap();
@@ -52,7 +68,12 @@ pub fn run(args: &ExtractArgs) -> Result<()> {
                 ensure_parent(&dst)?;
                 std::fs::copy(file, &dst)
                     .with_context(|| format!("failed to copy {}", file.display()))?;
-                println!("  {} {} {}", "✓".green(), rel.display(), "(binary)".dimmed());
+                println!(
+                    "  {} {} {}",
+                    "✓".green(),
+                    rel.display(),
+                    "(binary)".dimmed()
+                );
                 continue;
             }
         };
@@ -100,7 +121,10 @@ fn prompt_template_meta(theme: &ColorfulTheme, source: &Path) -> Result<(String,
 fn prompt_variables(theme: &ColorfulTheme) -> Result<Vec<ScaffoldVar>> {
     let mut vars: Vec<ScaffoldVar> = Vec::new();
 
-    println!("\n{}", "Add variables (leave name empty to finish):".dimmed());
+    println!(
+        "\n{}",
+        "Add variables (leave name empty to finish):".dimmed()
+    );
 
     loop {
         let name: String = Input::with_theme(theme)
@@ -126,12 +150,19 @@ fn prompt_variables(theme: &ColorfulTheme) -> Result<Vec<ScaffoldVar>> {
         }
 
         let confirmed = Confirm::with_theme(theme)
-            .with_prompt(format!("Replace all occurrences of {:?} with {{{{ {name} }}}}?", default))
+            .with_prompt(format!(
+                "Replace all occurrences of {:?} with {{{{ {name} }}}}?",
+                default
+            ))
             .default(true)
             .interact()?;
 
         if confirmed {
-            vars.push(ScaffoldVar { name, description, default });
+            vars.push(ScaffoldVar {
+                name,
+                description,
+                default,
+            });
         }
     }
 
@@ -172,7 +203,12 @@ fn apply_substitutions(content: &str, vars: &[ScaffoldVar]) -> String {
     })
 }
 
-fn write_template_toml(output: &Path, name: &str, description: &str, vars: &[ScaffoldVar]) -> Result<()> {
+fn write_template_toml(
+    output: &Path,
+    name: &str,
+    description: &str,
+    vars: &[ScaffoldVar],
+) -> Result<()> {
     let mut toml = format!(
         "name = {}\ndescription = {}\n",
         toml_string(name),
@@ -188,8 +224,7 @@ fn write_template_toml(output: &Path, name: &str, description: &str, vars: &[Sca
         ));
     }
 
-    std::fs::write(output.join(TEMPLATE_TOML), toml)
-        .context("failed to write template.toml")
+    std::fs::write(output.join(TEMPLATE_TOML), toml).context("failed to write template.toml")
 }
 
 fn toml_string(s: &str) -> String {

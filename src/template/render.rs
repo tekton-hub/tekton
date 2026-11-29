@@ -28,9 +28,9 @@ fn walk_and_render(
     vars: &HashMap<String, String>,
     mode: &TemplateMode,
 ) -> Result<()> {
-    for entry in std::fs::read_dir(current).with_context(|| {
-        format!("failed to read directory: {}", current.display())
-    })? {
+    for entry in std::fs::read_dir(current)
+        .with_context(|| format!("failed to read directory: {}", current.display()))?
+    {
         let entry = entry?;
         let path = entry.path();
 
@@ -92,7 +92,8 @@ fn render_path(path: &Path, vars: &HashMap<String, String>) -> Result<std::path:
 
 fn apply_template(content: &str, vars: &HashMap<String, String>) -> Result<String> {
     let mut env = Environment::new();
-    env.add_template("t", content).context("invalid template syntax")?;
+    env.add_template("t", content)
+        .context("invalid template syntax")?;
     let tmpl = env.get_template("t").unwrap();
     tmpl.render(vars).context("template rendering failed")
 }

@@ -12,7 +12,7 @@ use crate::output;
 use crate::project;
 use crate::prompt;
 use crate::registry::{cache, fetch, merge};
-use crate::template::{self, copy, render, GitSource, Source, TemplateMeta};
+use crate::template::{self, GitSource, Source, TemplateMeta, copy, render};
 
 pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     // When --source is given, a single positional arg is the target directory, not a template
@@ -21,12 +21,13 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     let directory = directory.as_path();
 
     let source_url = resolve_source(args, config)?;
-    let source = Source::parse(&source_url)
-        .with_context(|| format!("invalid source: {source_url}"))?;
+    let source =
+        Source::parse(&source_url).with_context(|| format!("invalid source: {source_url}"))?;
 
     let (final_dir, meta, template_name, version) = match source {
         Source::Local(ref path) => {
-            let path = path.canonicalize()
+            let path = path
+                .canonicalize()
                 .with_context(|| format!("local template not found: {}", path.display()))?;
             let meta = load_meta(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
@@ -34,7 +35,11 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
         }
         Source::Git(ref git_source) => {
             let version = resolve_version(git_source, args.version.as_deref())?;
-            let template_dir = template::source::fetch_version(git_source, &temp_cache_name(git_source, &version), &version)?;
+            let template_dir = template::source::fetch_version(
+                git_source,
+                &temp_cache_name(git_source, &version),
+                &version,
+            )?;
             let meta = load_meta(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
@@ -105,9 +110,10 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         return Ok(src.clone());
     }
 
-    let name = args.template.as_deref().with_context(|| {
-        "template name required when --source is not specified"
-    })?;
+    let name = args
+        .template
+        .as_deref()
+        .with_context(|| "template name required when --source is not specified")?;
 
     if let Some(t) = config.templates.iter().find(|t| t.name == name) {
         return Ok(t.source.clone());
@@ -138,10 +144,15 @@ fn resolve_version(source: &GitSource, requested: Option<&str>) -> Result<Versio
     let versions = template::source::available_versions(source)?;
     if let Some(v) = requested {
         let parsed = Version::parse(v).with_context(|| format!("invalid version: {v}"))?;
-        versions.into_iter().find(|ver| ver == &parsed)
+        versions
+            .into_iter()
+            .find(|ver| ver == &parsed)
             .with_context(|| format!("version {v} not found"))
     } else {
-        versions.into_iter().last().context("no versions found for template")
+        versions
+            .into_iter()
+            .last()
+            .context("no versions found for template")
     }
 }
 
@@ -167,7 +178,7 @@ fn ensure_cached_under_name(
     name: &str,
     version: &Version,
 ) -> Result<std::path::PathBuf> {
-    use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR};
+    use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 
     let target = xdg_cache_dir()
         .join(APP_NAME)
@@ -208,4 +219,3 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     }
     Ok(())
 }
-

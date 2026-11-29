@@ -4,8 +4,8 @@ use owo_colors::OwoColorize;
 use crate::auth;
 use crate::cli::ListArgs;
 use crate::config::Config;
-use crate::registry::{cache, fetch, merge, version_cache, TemplateEntry};
-use crate::template::{source::fetch_versions_with_dates, GitSource};
+use crate::registry::{TemplateEntry, cache, fetch, merge, version_cache};
+use crate::template::{GitSource, source::fetch_versions_with_dates};
 
 enum SourceKind {
     Local,
@@ -29,7 +29,15 @@ pub fn run(args: &ListArgs, config: &Config) -> Result<()> {
         config
             .registries
             .iter()
-            .filter_map(|r| load_one(&r.url, args.cached, config.cache_ttl_seconds, &auth_env, netrc_path))
+            .filter_map(|r| {
+                load_one(
+                    &r.url,
+                    args.cached,
+                    config.cache_ttl_seconds,
+                    &auth_env,
+                    netrc_path,
+                )
+            })
             .collect(),
     );
 
@@ -91,7 +99,10 @@ fn load_one(
             Some(registry)
         }
         Err(e) => {
-            eprintln!("{} failed to fetch registry {url}: {e}", "!".yellow().bold());
+            eprintln!(
+                "{} failed to fetch registry {url}: {e}",
+                "!".yellow().bold()
+            );
             cache::load(url, ttl)
         }
     }
@@ -110,8 +121,18 @@ fn resolve_inline_version(name: &str, source: &str, cached: bool) -> String {
 }
 
 fn print_table(entries: &[DisplayEntry], extended: bool) {
-    let name_w = entries.iter().map(|e| e.name.len()).max().unwrap_or(4).max(4);
-    let source_w = entries.iter().map(|e| e.source.len()).max().unwrap_or(6).max(6);
+    let name_w = entries
+        .iter()
+        .map(|e| e.name.len())
+        .max()
+        .unwrap_or(4)
+        .max(4);
+    let source_w = entries
+        .iter()
+        .map(|e| e.source.len())
+        .max()
+        .unwrap_or(6)
+        .max(6);
 
     if extended {
         println!(
@@ -134,8 +155,8 @@ fn print_table(entries: &[DisplayEntry], extended: bool) {
 
     for e in entries {
         let kind_label = match e.source_kind {
-            SourceKind::Local    => "[local]  ".yellow().to_string(),
-            SourceKind::Remote   => "[remote] ".dimmed().to_string(),
+            SourceKind::Local => "[local]  ".yellow().to_string(),
+            SourceKind::Remote => "[remote] ".dimmed().to_string(),
             SourceKind::Registry => "[remote] ".dimmed().to_string(),
         };
         if extended {
