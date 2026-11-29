@@ -2,6 +2,7 @@
 name = "tekton-cli"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 
 description = "Create projects from versioned git-hosted templates and keep them up to date"
 keywords = ["scaffolding", "templates", "codegen", "command-line"]
