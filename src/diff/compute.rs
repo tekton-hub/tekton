@@ -5,6 +5,7 @@ use anyhow::Result;
 use minijinja::Environment;
 
 use crate::constants::{FILES_DIR, JINJA_ALT_EXT, JINJA_EXT};
+use crate::safe_path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FileStatus {
@@ -31,7 +32,7 @@ pub fn compute(
     let mut diffs = Vec::new();
 
     for file in platform_files {
-        let local_path = project_dir.join(file);
+        let local_path = project_dir.join(safe_path::relative(Path::new(file))?);
 
         let old_content = read_template_file(old_template_dir, file).map(|c| render(&c, vars));
         let new_content = read_template_file(new_template_dir, file).map(|c| render(&c, vars));

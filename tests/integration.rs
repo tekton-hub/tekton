@@ -358,7 +358,6 @@ fn multi_step_update_without_tty_applies_all_versions() {
 }
 
 #[test]
-#[ignore = "B2: platform_files entries may point outside the project"]
 fn update_rejects_platform_file_outside_project() {
     let repo = make_template_repo("escape-platform");
     let project = tmp_dir("escape-platform-project");
@@ -395,7 +394,6 @@ fn update_rejects_platform_file_outside_project() {
 }
 
 #[test]
-#[ignore = "B3: dynamic paths may render outside the target directory"]
 fn init_rejects_dynamic_path_outside_target() {
     let repo = tmp_dir("repo-escape-dynamic");
     git(&repo, &["init"]);

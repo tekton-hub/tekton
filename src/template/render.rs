@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use minijinja::Environment;
 
 use super::types::TemplateMode;
 use crate::constants::{FILES_DIR, JINJA_ALT_EXT, JINJA_EXT};
+use crate::safe_path;
 
 pub fn render_dir(
     src: &Path,
@@ -33,8 +34,18 @@ fn walk_and_render(
     {
         let entry = entry?;
         let path = entry.path();
+        let file_type = entry.file_type()?;
 
-        if path.is_dir() {
+        // A symlink could point outside the template (leaking host files into the
+        // project) or back at an ancestor (infinite recursion).
+        if file_type.is_symlink() {
+            bail!(
+                "symlinks are not supported in templates: {}",
+                path.display()
+            );
+        }
+
+        if file_type.is_dir() {
             walk_and_render(root, &path, dst_root, vars, mode)?;
         } else {
             render_file(root, &path, dst_root, vars, mode)?;
@@ -61,6 +72,13 @@ fn render_file(
 
     let dst_relative = render_path(&dst_relative, vars)
         .with_context(|| format!("failed to render path: {}", dst_relative.display()))?;
+    safe_path::relative(&dst_relative).with_context(|| {
+        format!(
+            "unsafe destination for template file: {}",
+            relative.display()
+        )
+    })?;
+    safe_path::ensure_no_symlink(dst_root, &dst_relative)?;
 
     let dst_file = dst_root.join(&dst_relative);
 

@@ -7,6 +7,7 @@ use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
 use crate::prompt;
+use crate::safe_path;
 
 use super::plan::UpdateStep;
 
@@ -50,6 +51,8 @@ pub fn apply_step(
 }
 
 fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&str>) -> Result<()> {
+    let relative = safe_path::relative(Path::new(relative))?;
+    safe_path::ensure_no_symlink(project_dir, relative)?;
     let dst = project_dir.join(relative);
 
     if let Some(parent) = dst.parent() {

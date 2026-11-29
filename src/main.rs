@@ -9,6 +9,7 @@ mod output;
 mod project;
 mod prompt;
 mod registry;
+mod safe_path;
 mod template;
 mod update;
 

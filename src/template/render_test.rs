@@ -75,3 +75,30 @@ fn renders_jinja_extension() {
 
     assert_eq!(read(&dst, "README.md"), "# My Service");
 }
+
+#[cfg(unix)]
+#[test]
+fn rejects_symlink_loop_in_template() {
+    let src = tmp_dir("render-src-symlink-loop");
+    let dst = tmp_dir("render-dst-symlink-loop");
+    write(&src, "files/README.md", "hello");
+    std::os::unix::fs::symlink(src.join("files"), src.join("files/loop")).unwrap();
+
+    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension);
+
+    assert!(result.is_err(), "symlink in template must be rejected");
+}
+
+#[test]
+fn rejects_empty_dynamic_path_segment_rendering_to_root() {
+    let src = tmp_dir("render-src-empty-segment");
+    let dst = tmp_dir("render-dst-empty-segment");
+    write(&src, "files/{{ missing }}/main.go", "package main");
+
+    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension);
+
+    assert!(
+        result.is_err(),
+        "path rendering to '/main.go' must be rejected"
+    );
+}
