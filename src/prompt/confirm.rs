@@ -6,6 +6,14 @@ use crate::diff::FileDiff;
 use crate::diff::display;
 
 pub fn resolve_conflict(diff: &FileDiff) -> Result<bool> {
+    // The template removed a file the user changed: say so, and make keeping
+    // it the default so Enter never deletes local work.
+    let deletes = diff.template_content.is_none();
+    let (accept, default) = if deletes {
+        ("y — delete the file, as the template did", 1)
+    } else {
+        ("y — accept template change (overwrite)", 0)
+    };
     loop {
         let selection = Select::with_theme(&ColorfulTheme::default())
             .with_prompt(format!(
@@ -13,11 +21,11 @@ pub fn resolve_conflict(diff: &FileDiff) -> Result<bool> {
                 diff.path
             ))
             .items(&[
-                "y — accept template change (overwrite)",
-                "n — skip this file",
+                accept,
+                "n — keep your file",
                 "diff — show diff and decide again",
             ])
-            .default(0)
+            .default(default)
             .interact()?;
 
         match selection {

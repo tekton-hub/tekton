@@ -1,6 +1,8 @@
 // File names
 pub const TEMPLATE_TOML: &str = "template.toml";
 pub const GIT_DIR: &str = ".git";
+/// `version` recorded in project.toml for projects created from a local template.
+pub const LOCAL_VERSION: &str = "local";
 pub const PROJECT_TOML: &str = "project.toml";
 pub const MIGRATION_MD: &str = "migration.md";
 pub const CONFIG_TOML: &str = "config.toml";
@@ -24,6 +26,7 @@ pub const JINJA_ALT_EXT: &str = "jinja";
 
 // Environment variables
 pub const ENV_TEKTON_TOKEN: &str = "TEKTON_TOKEN";
+pub const ENV_TEKTON_TOKEN_HOST: &str = "TEKTON_TOKEN_HOST";
 pub const ENV_TEKTON_NETRC: &str = "TEKTON_NETRC";
 pub const ENV_TEKTON_REGISTRY_URL: &str = "TEKTON_REGISTRY_URL";
 pub const ENV_GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";

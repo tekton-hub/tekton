@@ -7,12 +7,12 @@ use semver::Version;
 use crate::auth;
 use crate::cli::InitArgs;
 use crate::config::Config;
-use crate::constants::TEMPLATE_TOML;
+use crate::constants::LOCAL_VERSION;
 use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::registry::{cache, fetch, merge};
+use crate::registry::{fetch, merge};
 use crate::safe_path;
 use crate::template::{self, GitSource, Source, TemplateMeta, copy, render};
 
@@ -23,18 +23,22 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     let directory = directory.as_path();
 
     let source_url = resolve_source(args, config)?;
-    let source =
-        Source::parse(&source_url).with_context(|| format!("invalid source: {source_url}"))?;
+    let source = Source::parse(&source_url).with_context(|| {
+        format!(
+            "invalid source: {}",
+            template::without_credentials(&source_url)
+        )
+    })?;
 
     let (final_dir, meta, template_name, version) = match source {
         Source::Local(ref path) => {
             let path = path
                 .canonicalize()
                 .with_context(|| format!("local template not found: {}", path.display()))?;
-            let meta = load_meta(&path)?;
+            let meta = TemplateMeta::load(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
-            (path, meta, name, "local".to_string())
+            (path, meta, name, LOCAL_VERSION.to_string())
         }
         Source::Git(ref git_source) => {
             let version = resolve_version(git_source, args.version.as_deref())?;
@@ -43,10 +47,10 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
                 &temp_cache_name(git_source, &version),
                 &version,
             )?;
-            let meta = load_meta(&template_dir)?;
+            let meta = TemplateMeta::load(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
-            let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
+            let final_dir = ensure_cached_under_name(git_source, &template_dir, &name, &version)?;
             (final_dir, meta, name, version.to_string())
         }
     };
@@ -59,16 +63,29 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     }
 
     let overrides = args.vars_map();
+    prompt::warn_undeclared(&meta.variables, overrides.keys());
     let vars =
         prompt::collect_variables(&meta.variables, &overrides, std::io::stdin().is_terminal())?;
 
-    render::render_dir(&final_dir, directory, &vars, &meta.template_mode)?;
+    render::render_dir(
+        &final_dir,
+        directory,
+        &vars,
+        &meta.template_mode,
+        &meta.platform_files,
+    )?;
 
+    // project.toml is committed, so credentials embedded in the URL stay out of it;
+    // later fetches rely on git's own credential setup instead.
+    let stored_source = template::without_credentials(&source_url);
+    if stored_source != source_url {
+        output::warning("removed credentials from the source URL saved in project.toml");
+    }
     let project_config = project::ProjectConfig {
         tekton: project::TektonSection {
             template: template_name.clone(),
             version: version.clone(),
-            source: source_url.clone(),
+            source: stored_source.clone(),
         },
         vars: vars.clone(),
     };
@@ -130,8 +147,7 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         .registries
         .iter()
         .filter_map(|r| {
-            cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
+            fetch::cached_or_fetch(&r.url, config.cache_ttl_seconds, &auth_env, netrc_path)
         })
         .collect();
 
@@ -153,18 +169,10 @@ fn resolve_version(source: &GitSource, requested: Option<&str>) -> Result<Versio
             .find(|ver| ver == &parsed)
             .with_context(|| format!("version {v} not found"))
     } else {
-        versions
-            .into_iter()
-            .last()
-            .context("no versions found for template")
+        template::versions::latest_stable(&versions)
+            .cloned()
+            .context("no stable versions found for template")
     }
-}
-
-fn load_meta(template_dir: &Path) -> Result<TemplateMeta> {
-    let path = template_dir.join(TEMPLATE_TOML);
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("template.toml not found in: {}", template_dir.display()))?;
-    toml::from_str(&content).context("invalid template.toml")
 }
 
 /// When init is called without a name, we fetch under a temp name, then rename the cache
@@ -177,49 +185,16 @@ fn temp_cache_name(source: &GitSource, version: &Version) -> String {
     format!("_tmp_{version}_{url_hash:x}")
 }
 
+/// Re-files a template fetched under a temporary name to its real name.
 fn ensure_cached_under_name(
+    source: &GitSource,
     current: &Path,
     name: &str,
     version: &Version,
 ) -> Result<std::path::PathBuf> {
-    use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
-
-    let target = xdg_cache_dir()
-        .join(APP_NAME)
-        .join(CACHE_TEMPLATES_DIR)
-        .join(name)
-        .join(version.to_string());
-
-    if target == current {
-        return Ok(target);
+    let target = template::cache::version_dir(source, name, version);
+    if target != current {
+        template::cache::move_into_cache(current, &target)?;
     }
-
-    if !target.exists() {
-        std::fs::create_dir_all(target.parent().unwrap())
-            .context("failed to create cache directory")?;
-        // try rename first (same filesystem), fall back to copy
-        if std::fs::rename(current, &target).is_err() {
-            copy_dir(current, &target)?;
-            std::fs::remove_dir_all(current).ok();
-        }
-    } else {
-        // already cached under real name — remove the temp entry
-        std::fs::remove_dir_all(current).ok();
-    }
-
     Ok(target)
-}
-
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let dst_path = dst.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &dst_path)?;
-        } else {
-            std::fs::copy(entry.path(), dst_path)?;
-        }
-    }
-    Ok(())
 }

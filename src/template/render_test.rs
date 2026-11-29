@@ -31,7 +31,7 @@ fn renders_j2_files_and_strips_extension() {
     let mut vars = HashMap::new();
     vars.insert("package_name".to_string(), "payment".to_string());
 
-    render_dir(&src, &dst, &vars, &TemplateMode::Extension).unwrap();
+    render_dir(&src, &dst, &vars, &TemplateMode::Extension, &[]).unwrap();
 
     assert_eq!(read(&dst, "main.go"), "package payment");
     assert!(!dst.join("main.go.j2").exists());
@@ -43,7 +43,7 @@ fn copies_non_template_files_as_is_in_extension_mode() {
     let dst = tmp_dir("render-dst-copy");
     write(&src, "files/Dockerfile", "FROM alpine");
 
-    render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension).unwrap();
+    render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension, &[]).unwrap();
 
     assert_eq!(read(&dst, "Dockerfile"), "FROM alpine");
 }
@@ -57,7 +57,7 @@ fn renders_all_files_in_all_mode() {
     let mut vars = HashMap::new();
     vars.insert("service_name".to_string(), "my-svc".to_string());
 
-    render_dir(&src, &dst, &vars, &TemplateMode::All).unwrap();
+    render_dir(&src, &dst, &vars, &TemplateMode::All, &[]).unwrap();
 
     assert_eq!(read(&dst, "config.yml"), "name: my-svc");
 }
@@ -71,7 +71,7 @@ fn renders_jinja_extension() {
     let mut vars = HashMap::new();
     vars.insert("title".to_string(), "My Service".to_string());
 
-    render_dir(&src, &dst, &vars, &TemplateMode::Extension).unwrap();
+    render_dir(&src, &dst, &vars, &TemplateMode::Extension, &[]).unwrap();
 
     assert_eq!(read(&dst, "README.md"), "# My Service");
 }
@@ -84,7 +84,7 @@ fn rejects_symlink_loop_in_template() {
     write(&src, "files/README.md", "hello");
     std::os::unix::fs::symlink(src.join("files"), src.join("files/loop")).unwrap();
 
-    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension);
+    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension, &[]);
 
     assert!(result.is_err(), "symlink in template must be rejected");
 }
@@ -95,10 +95,33 @@ fn rejects_empty_dynamic_path_segment_rendering_to_root() {
     let dst = tmp_dir("render-dst-empty-segment");
     write(&src, "files/{{ missing }}/main.go", "package main");
 
-    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension);
+    let result = render_dir(&src, &dst, &HashMap::new(), &TemplateMode::Extension, &[]);
 
     assert!(
         result.is_err(),
         "path rendering to '/main.go' must be rejected"
     );
+}
+
+#[test]
+fn keeps_existing_user_files_but_overwrites_platform_files() {
+    let src = tmp_dir("render-src-keep-existing");
+    let dst = tmp_dir("render-dst-keep-existing");
+    write(&src, "files/Makefile", "template makefile");
+    write(&src, "files/README.md", "template readme");
+    write(&dst, "Makefile", "user makefile");
+    write(&dst, "README.md", "user readme");
+
+    let platform_files = ["Makefile".to_string()];
+    render_dir(
+        &src,
+        &dst,
+        &HashMap::new(),
+        &TemplateMode::Extension,
+        &platform_files,
+    )
+    .unwrap();
+
+    assert_eq!(read(&dst, "Makefile"), "template makefile");
+    assert_eq!(read(&dst, "README.md"), "user readme");
 }

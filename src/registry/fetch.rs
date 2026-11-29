@@ -35,7 +35,7 @@ fn download(url: &str, auth_env: &auth::AuthEnv, netrc_path: Option<&str>) -> Re
                 "not sending credentials to {url}: registry authentication requires https"
             ));
         }
-    } else if let Some(token) = &auth_env.token {
+    } else if let Some(token) = token_for(url, auth_env) {
         request = request.header("Authorization", &format!("Bearer {token}"));
     } else if let Some(cred) = credential_for(url, auth_env, netrc_path) {
         let encoded = base64_basic(&cred.login, &cred.password);
@@ -69,4 +69,75 @@ fn base64_basic(login: &str, password: &str) -> String {
 
 fn is_https(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|url| url.scheme() == "https")
+}
+
+/// `TEKTON_TOKEN`, unless `TEKTON_TOKEN_HOST` restricts it to another host.
+fn token_for<'a>(url: &str, auth_env: &'a auth::AuthEnv) -> Option<&'a str> {
+    let token = auth_env.token.as_deref()?;
+    match &auth_env.token_host {
+        Some(host) => {
+            // URL hosts are lowercase and carry no port; accept either in the setting.
+            let wanted = host
+                .split(':')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            (hostname_from_url(url).as_deref() == Some(wanted.as_str())).then_some(token)
+        }
+        None => Some(token),
+    }
+}
+
+/// A registry from the cache while it is fresh, otherwise fetched and cached
+/// for the next run. A failing fetch is reported and skipped.
+pub fn cached_or_fetch(
+    url: &str,
+    ttl_seconds: u64,
+    auth_env: &auth::AuthEnv,
+    netrc_path: Option<&str>,
+) -> Option<Registry> {
+    if let Some(registry) = super::cache::load(url, ttl_seconds) {
+        return Some(registry);
+    }
+    let registry = fetch_or_warn(url, auth_env, netrc_path)?;
+    if let Err(e) = super::cache::save(url, &registry) {
+        crate::output::warning(&format!("failed to cache registry {url}: {e:#}"));
+    }
+    Some(registry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth_env(token_host: Option<&str>) -> auth::AuthEnv {
+        auth::AuthEnv {
+            token: Some("secret".to_string()),
+            token_host: token_host.map(str::to_string),
+            netrc_path: None,
+        }
+    }
+
+    #[test]
+    fn token_goes_to_every_registry_without_token_host() {
+        assert_eq!(
+            token_for("https://any.example/r.toml", &auth_env(None)),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn token_host_restricts_the_token_to_one_host() {
+        let env = auth_env(Some("registry.corp"));
+        assert_eq!(
+            token_for("https://registry.corp/r.toml", &env),
+            Some("secret")
+        );
+        assert_eq!(token_for("https://public.example/r.toml", &env), None);
+        let with_case_and_port = auth_env(Some("Registry.Corp:8443"));
+        assert_eq!(
+            token_for("https://registry.corp:8443/r.toml", &with_case_and_port),
+            Some("secret")
+        );
+    }
 }

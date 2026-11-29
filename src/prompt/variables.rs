@@ -132,3 +132,16 @@ fn validate_override(var: &Variable, value: &str) -> Result<()> {
 
     Ok(())
 }
+
+/// Warns about `--var` keys the template does not declare: most likely a typo,
+/// which would otherwise be saved silently while the real variable takes its
+/// default.
+pub fn warn_undeclared<'a>(variables: &[Variable], keys: impl IntoIterator<Item = &'a String>) {
+    for key in keys {
+        if !variables.iter().any(|var| &var.name == key) {
+            crate::output::warning(&format!(
+                "--var {key}: the template declares no such variable"
+            ));
+        }
+    }
+}

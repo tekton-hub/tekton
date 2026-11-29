@@ -41,9 +41,10 @@ pub fn save(name: &str, entries: &[VersionEntry]) -> Result<()> {
 pub fn latest_version(name: &str) -> Option<String> {
     load(name)?
         .into_iter()
-        .filter_map(|e| Version::parse(&e.version).ok().map(|v| (v, e.date)))
-        .max_by(|(a, _), (b, _)| a.cmp(b))
-        .map(|(v, _)| v.to_string())
+        .filter_map(|e| Version::parse(&e.version).ok())
+        .filter(|v| v.pre.is_empty())
+        .max()
+        .map(|v| v.to_string())
 }
 
 fn cache_path(name: &str) -> PathBuf {

@@ -6,7 +6,7 @@ use dialoguer::{Confirm, Input};
 use owo_colors::OwoColorize;
 
 use crate::cli::ExtractArgs;
-use crate::constants::{FILES_DIR, GIT_DIR, JINJA_EXT, PROJECT_TOML, TEMPLATE_TOML};
+use crate::constants::{FILES_DIR, GIT_DIR, JINJA_ALT_EXT, JINJA_EXT, PROJECT_TOML, TEMPLATE_TOML};
 
 const SCAFFOLD_SKIP: &[&str] = &[GIT_DIR, PROJECT_TOML, TEMPLATE_TOML];
 
@@ -78,17 +78,27 @@ pub fn run(args: &ExtractArgs) -> Result<()> {
             }
         };
 
-        let new_content = apply_substitutions(&content, &vars);
+        // Only files with a substitution become templates; the rest are copied
+        // verbatim, so their own `{{ }}` (CI workflows, Helm charts) stays literal.
+        // A file already named `*.j2` would be rendered by `init` anyway, so it is
+        // always escaped into a template.
+        let (templated, substituted) = to_template(&content, &vars);
+        if !substituted && !has_jinja_extension(rel) {
+            let dst = files_dir.join(rel);
+            ensure_parent(&dst)?;
+            std::fs::copy(file, &dst)
+                .with_context(|| format!("failed to copy {}", file.display()))?;
+            println!("  {} {}", "✓".green(), rel.display());
+            continue;
+        }
 
-        let mut dst = files_dir.join(rel);
-        let ext = match dst.extension() {
-            Some(e) => format!("{}.{}", e.to_str().unwrap_or(""), JINJA_EXT),
-            None => JINJA_EXT.to_string(),
-        };
-        dst.set_extension(&ext);
+        let mut dst_name = files_dir.join(rel).into_os_string();
+        dst_name.push(".");
+        dst_name.push(JINJA_EXT);
+        let dst = PathBuf::from(dst_name);
 
         ensure_parent(&dst)?;
-        std::fs::write(&dst, &new_content)
+        std::fs::write(&dst, &templated)
             .with_context(|| format!("failed to write {}", dst.display()))?;
 
         let label = dst.strip_prefix(&output).unwrap_or(dst.as_path());
@@ -197,10 +207,59 @@ fn collect_files_recursive(current: &Path, files: &mut Vec<PathBuf>) -> Result<(
     Ok(())
 }
 
-fn apply_substitutions(content: &str, vars: &[ScaffoldVar]) -> String {
-    vars.iter().fold(content.to_string(), |acc, var| {
-        acc.replace(&var.default, &format!("{{{{ {} }}}}", var.name))
-    })
+fn has_jinja_extension(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some(JINJA_EXT) | Some(JINJA_ALT_EXT)
+    )
+}
+
+/// Jinja openers that must stay literal text in an extracted template.
+const JINJA_OPENERS: &[&str] = &["{{", "{%", "{#"];
+
+/// Turns `content` into Jinja source that renders back to it exactly, with
+/// each variable's current value replaced by its placeholder. Returns the
+/// source and whether any value was substituted.
+///
+/// One left-to-right pass, preferring the longest value at each position, so
+/// a value never matches inside another's placeholder. Jinja openers already
+/// in the text are escaped, and so is a lone `{` right before a placeholder,
+/// which would otherwise fuse with it into `{{{`.
+fn to_template(content: &str, vars: &[ScaffoldVar]) -> (String, bool) {
+    let mut by_length: Vec<&ScaffoldVar> = vars.iter().collect();
+    by_length.sort_by_key(|var| std::cmp::Reverse(var.default.len()));
+
+    let mut templated = String::with_capacity(content.len());
+    let mut substituted = false;
+    let mut rest = content;
+    while let Some(ch) = rest.chars().next() {
+        if let Some(var) = by_length.iter().find(|var| rest.starts_with(&var.default)) {
+            templated.push_str(&format!("{{{{ {} }}}}", var.name));
+            rest = &rest[var.default.len()..];
+            substituted = true;
+        } else if let Some(opener) = JINJA_OPENERS
+            .iter()
+            .find(|opener| rest.starts_with(**opener))
+        {
+            templated.push_str(&format!("{{{{ '{opener}' }}}}"));
+            rest = &rest[opener.len()..];
+        } else if ch == '{'
+            && by_length
+                .iter()
+                .any(|var| rest[1..].starts_with(&var.default))
+        {
+            templated.push_str("{{ '{' }}");
+            rest = &rest[1..];
+        } else {
+            templated.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    // The renderer drops one trailing newline; add one so the file keeps its own.
+    if content.ends_with('\n') {
+        templated.push('\n');
+    }
+    (templated, substituted)
 }
 
 fn write_template_toml(
@@ -228,7 +287,7 @@ fn write_template_toml(
 }
 
 fn toml_string(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    toml::Value::String(s.to_string()).to_string()
 }
 
 fn ensure_parent(path: &Path) -> Result<()> {
@@ -237,4 +296,74 @@ fn ensure_parent(path: &Path) -> Result<()> {
             .with_context(|| format!("failed to create directory: {}", parent.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn var(name: &str, default: &str) -> ScaffoldVar {
+        ScaffoldVar {
+            name: name.to_string(),
+            description: String::new(),
+            default: default.to_string(),
+        }
+    }
+
+    fn render(template: &str, vars: &[ScaffoldVar]) -> String {
+        let values: HashMap<_, _> = vars
+            .iter()
+            .map(|v| (v.name.clone(), v.default.clone()))
+            .collect();
+        let mut env = minijinja::Environment::new();
+        env.add_template("t", template).unwrap();
+        env.get_template("t").unwrap().render(values).unwrap()
+    }
+
+    #[test]
+    fn file_without_values_is_not_a_template() {
+        assert!(!to_template("run: echo ${{ github.ref }}", &[var("name", "payments")]).1);
+    }
+
+    #[test]
+    fn existing_jinja_syntax_renders_back_literally() {
+        let vars = [var("name", "payments")];
+        let content = "svc: payments # {# not a comment #} ${{ github.ref }} {% raw %}";
+
+        let (template, _) = to_template(content, &vars);
+
+        assert_eq!(render(&template, &vars), content);
+    }
+
+    #[test]
+    fn brace_before_value_and_trailing_newline_render_back() {
+        let vars = [var("name", "payments")];
+        for content in [
+            "svc = \"{payments}\"\n",
+            "{payments}",
+            "x\r\n{{payments}}\n",
+        ] {
+            let (template, substituted) = to_template(content, &vars);
+            assert!(substituted);
+            assert_eq!(render(&template, &vars), content, "template: {template:?}");
+        }
+    }
+
+    #[test]
+    fn longer_value_wins_and_values_never_nest() {
+        let vars = [var("name", "name"), var("project_name", "project_name")];
+
+        let (template, _) = to_template("project_name and name", &vars);
+
+        assert_eq!(template, "{{ project_name }} and {{ name }}");
+    }
+
+    #[test]
+    fn toml_strings_escape_control_characters() {
+        let parsed: toml::Value =
+            toml::from_str(&format!("x = {}", toml_string("a\n\"b\"\t"))).unwrap();
+        assert_eq!(parsed["x"].as_str(), Some("a\n\"b\"\t"));
+    }
 }

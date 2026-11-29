@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use crate::constants::GIT_SOURCE_PREFIX;
+use crate::constants::{GIT_SOURCE_PREFIX, TEMPLATE_TOML};
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct TemplateMeta {
@@ -13,6 +14,17 @@ pub struct TemplateMeta {
     pub template_mode: TemplateMode,
     #[serde(default)]
     pub variables: Vec<Variable>,
+}
+
+impl TemplateMeta {
+    /// Reads `template.toml` from the root of a template version.
+    pub fn load(template_dir: &Path) -> Result<Self> {
+        let path = template_dir.join(TEMPLATE_TOML);
+        let content = std::fs::read_to_string(&path)
+            .with_context(|| format!("template.toml not found: {}", path.display()))?;
+        toml::from_str(&content)
+            .with_context(|| format!("invalid template.toml: {}", path.display()))
+    }
 }
 
 #[derive(Debug, Deserialize, Clone, Default, PartialEq)]
@@ -114,5 +126,69 @@ mod tests {
     fn normalizes_git_at_url() {
         let s = GitSource::parse("git@github.com:org/repo.git").unwrap();
         assert_eq!(s.repo_url, "git@github.com:org/repo.git");
+    }
+}
+
+/// `url` without embedded secrets, for storing in project.toml (which is
+/// committed) and for messages. Passwords are always removed; a user name is
+/// removed only for http(s), where it is usually a token, and kept for ssh,
+/// where it names the account (`ssh://git@host/repo`). Non-URL forms such as
+/// `git@host:org/repo` carry no secret and are returned unchanged.
+pub fn without_credentials(url: &str) -> String {
+    let (prefix, rest) = match url.strip_prefix(GIT_SOURCE_PREFIX) {
+        Some(rest) => (GIT_SOURCE_PREFIX, rest),
+        None => ("", url),
+    };
+    match url::Url::parse(rest) {
+        Ok(mut parsed) => {
+            let is_http = matches!(parsed.scheme(), "http" | "https");
+            let has_user_secret = is_http && !parsed.username().is_empty();
+            if parsed.password().is_none() && !has_user_secret {
+                return url.to_string();
+            }
+            // Both setters only fail for URLs that cannot have credentials at all.
+            let _ = parsed.set_password(None);
+            if is_http {
+                let _ = parsed.set_username("");
+            }
+            format!("{prefix}{parsed}")
+        }
+        _ => url.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::without_credentials;
+
+    #[test]
+    fn strips_user_and_password_and_keeps_the_rest() {
+        assert_eq!(
+            without_credentials("git+https://bot:ghp_secret@github.com/org/repo"),
+            "git+https://github.com/org/repo"
+        );
+        assert_eq!(
+            without_credentials("https://token@github.com/org/repo"),
+            "https://github.com/org/repo"
+        );
+    }
+
+    #[test]
+    fn keeps_ssh_user_but_drops_its_password() {
+        assert_eq!(
+            without_credentials("ssh://git:secret@github.com/org/repo.git"),
+            "ssh://git@github.com/org/repo.git"
+        );
+    }
+
+    #[test]
+    fn leaves_urls_without_credentials_alone() {
+        for url in [
+            "git+https://github.com/org/repo",
+            "git@github.com:org/repo.git",
+            "git+ssh://git@github.com/org/repo.git",
+        ] {
+            assert_eq!(without_credentials(url), url);
+        }
     }
 }

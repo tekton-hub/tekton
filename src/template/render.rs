@@ -1,18 +1,32 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use minijinja::Environment;
 
 use super::types::TemplateMode;
 use crate::constants::{FILES_DIR, JINJA_ALT_EXT, JINJA_EXT};
+use crate::output;
 use crate::safe_path;
 
+/// What every rendered file of one `render_dir` call shares.
+struct RenderTarget<'a> {
+    dst_root: &'a Path,
+    vars: &'a HashMap<String, String>,
+    mode: &'a TemplateMode,
+    platform_files: HashSet<PathBuf>,
+}
+
+/// Renders a template's `files/` into `dst`. A file that already exists in
+/// `dst` is overwritten only if it is a platform file; anything else there
+/// belongs to the user and is kept (this is what `init --force` relies on).
 pub fn render_dir(
     src: &Path,
     dst: &Path,
     vars: &HashMap<String, String>,
     mode: &TemplateMode,
+    platform_files: &[String],
 ) -> Result<()> {
     let files_dir = src.join(FILES_DIR);
     if !files_dir.exists() {
@@ -20,16 +34,19 @@ pub fn render_dir(
     }
     safe_path::ensure_no_symlink(src, Path::new(FILES_DIR))?;
 
-    walk_and_render(&files_dir, &files_dir, dst, vars, mode)
+    let target = RenderTarget {
+        dst_root: dst,
+        vars,
+        mode,
+        platform_files: platform_files
+            .iter()
+            .map(|file| safe_path::relative(Path::new(file)))
+            .collect::<Result<_>>()?,
+    };
+    walk_and_render(&files_dir, &files_dir, &target)
 }
 
-fn walk_and_render(
-    root: &Path,
-    current: &Path,
-    dst_root: &Path,
-    vars: &HashMap<String, String>,
-    mode: &TemplateMode,
-) -> Result<()> {
+fn walk_and_render(root: &Path, current: &Path, target: &RenderTarget) -> Result<()> {
     for entry in std::fs::read_dir(current)
         .with_context(|| format!("failed to read directory: {}", current.display()))?
     {
@@ -47,21 +64,21 @@ fn walk_and_render(
         }
 
         if file_type.is_dir() {
-            walk_and_render(root, &path, dst_root, vars, mode)?;
+            walk_and_render(root, &path, target)?;
         } else {
-            render_file(root, &path, dst_root, vars, mode)?;
+            render_file(root, &path, target)?;
         }
     }
     Ok(())
 }
 
-fn render_file(
-    root: &Path,
-    src_file: &Path,
-    dst_root: &Path,
-    vars: &HashMap<String, String>,
-    mode: &TemplateMode,
-) -> Result<()> {
+fn render_file(root: &Path, src_file: &Path, target: &RenderTarget) -> Result<()> {
+    let RenderTarget {
+        dst_root,
+        vars,
+        mode,
+        ..
+    } = *target;
     let relative = src_file.strip_prefix(root).context("path strip failed")?;
     let is_template = is_template_file(src_file);
 
@@ -82,6 +99,10 @@ fn render_file(
     safe_path::ensure_no_symlink(dst_root, &dst_relative)?;
 
     let dst_file = dst_root.join(&dst_relative);
+    if dst_file.exists() && !target.platform_files.contains(&dst_relative) {
+        output::info(&format!("kept existing file: {}", dst_relative.display()));
+        return Ok(());
+    }
 
     if let Some(parent) = dst_file.parent() {
         std::fs::create_dir_all(parent)

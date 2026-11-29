@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 
-## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.0.1...HEAD) - XXXX-XX-XX
+## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.1.0...HEAD) - XXXX-XX-XX
 
 ### Changes
 _Changes of existing functionality_
@@ -21,6 +21,38 @@ _All changes related to github actions, packages_
 
 ### Other
 _Other cases_
+
+---
+
+## [v1.1.0](https://github.com/tekton-hub/tekton/releases/tag/v1.1.0) - 2026-11-29
+
+### Changes
+- `tekton diff` exits `2` on errors, so CI can tell them apart from `1` (update available)
+- `tekton update --dry-run` runs on a dirty working tree; only a real update checks `on_dirty_repo`
+- `init --force` overwrites only platform files in a non-empty directory and keeps the user's other files, as documented
+- Prerelease tags (`2.0.0-rc.1`) are no longer picked as the latest version or applied as intermediate update steps; request them with `--version`. A project on a prerelease with no stable release yet is reported as up to date, and tags differing only in build metadata count as one release
+
+### New Features
+- `tekton update --var KEY=VALUE` sets template variables, e.g. ones a new version introduces, without a terminal; changing an existing value re-renders the files that use it, and keys the template does not declare are warned about
+- `tekton update --on-conflict ask|fail|skip|theirs` resolves locally modified platform files without prompting
+- `TEKTON_TOKEN_HOST` restricts `TEKTON_TOKEN` to one registry host
+
+### Bugfixes
+- `tekton init` and `tekton versions` now cache registries they fetch, so `cache_ttl_seconds` is honored instead of fetching on every run
+- `tekton diff` on a project created from a local template no longer fails with "invalid source"
+- The conflict prompt says "delete" when the template removed a file you changed, and keeps the file on Enter
+- `tekton versions --source` without a name no longer shows another source's cached versions, and concurrent runs no longer delete each other's temporary clones
+- Relative hook paths resolved in the project directory work when the project path is relative
+- `tekton extract` produces templates that render back to the source: only files containing a substituted value (or already named `*.j2`) become templates, existing `{{`, `{%` and `{#` are escaped, and trailing newlines are kept. Values are substituted in one pass (a value can no longer match inside another's placeholder), `template.toml` strings are fully escaped, and non-UTF-8 file extensions are kept
+- Key the template cache by source URL, so a fork with the same template name and version no longer reuses the upstream's cached files. Templates cached by earlier versions are fetched again once
+- Fall back to copying when the template cache is on a different filesystem than the temp directory, without ever leaving a half-written cache entry behind
+- Apply each update step with its own version's `platform_files` and `template_mode`, not the latest version's; a file managed only by an intermediate version is no longer skipped, and the base is rendered as `init` rendered it
+
+### Security
+- Strip credentials embedded in a source URL before saving it to `project.toml` and from error messages (SSH user names are kept). Later updates need git's own credential setup; see README "Authentication"
+
+### Build/Testing/Packaging
+- Bump `actions/checkout` to v5 (Node 24)
 
 ---
 

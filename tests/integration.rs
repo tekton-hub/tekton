@@ -713,3 +713,268 @@ fn update_refuses_platform_file_inside_git_dir() {
         "template planted a git hook"
     );
 }
+
+#[test]
+fn each_step_uses_platform_files_of_its_own_version() {
+    let repo = make_template_repo("step-platform-files");
+    let project = tmp_dir("step-platform-files-project");
+    let cache = isolated_cache("step-platform-files");
+    init_project(&repo, &project, &cache);
+
+    let with_ci = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", "ci.yml"]"#,
+    );
+    // 1.1.0 starts managing ci.yml; 1.2.0 hands it over to the project.
+    release(
+        &repo,
+        "1.1.0",
+        &[("template.toml", &with_ci), ("files/ci.yml", "on: push")],
+    );
+    release(&repo, "1.2.0", &[("template.toml", BASE_TEMPLATE_TOML)]);
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    assert_eq!(
+        fs::read_to_string(project.join("ci.yml")).unwrap(),
+        "on: push",
+        "ci.yml from 1.1.0 must be applied in its own step"
+    );
+}
+
+#[test]
+fn fork_with_same_name_and_version_does_not_reuse_upstream_cache() {
+    let upstream = make_template_repo("cache-upstream");
+    let fork = make_template_repo("cache-fork");
+    write(
+        &fork,
+        "files/Makefile",
+        "build:\n\tgo build -tags fork ./...",
+    );
+    git(&fork, &["commit", "-qam", "fork change"]);
+    git(&fork, &["tag", "-f", "1.0.0"]);
+    let cache = isolated_cache("cache-fork");
+
+    init_project(&upstream, &tmp_dir("cache-upstream-project"), &cache);
+    let fork_project = tmp_dir("cache-fork-project");
+    init_project(&fork, &fork_project, &cache);
+
+    let makefile = fs::read_to_string(fork_project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-tags fork"),
+        "fork got upstream's cached files: {makefile}"
+    );
+}
+
+#[test]
+fn prerelease_is_not_picked_as_latest() {
+    let repo = make_template_repo("prerelease");
+    let project = tmp_dir("prerelease-project");
+    let cache = isolated_cache("prerelease");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    release(
+        &repo,
+        "1.2.0-rc.1",
+        &[("files/Makefile", "build:\n\tgo build -rc ./...")],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "update must stop at the latest stable version: {project_toml}"
+    );
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--version", "1.2.0-rc.1"],
+        &project,
+        &cache,
+    );
+    assert_success(&output, "tekton update --version 1.2.0-rc.1");
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-rc"),
+        "explicit prerelease not applied: {makefile}"
+    );
+}
+
+/// A project at 1.0.0 whose Makefile the user edited, with 1.1.0 changing it too.
+fn project_with_conflict(name: &str) -> (PathBuf, PathBuf, &'static str) {
+    let repo = make_template_repo(name);
+    let project = tmp_dir(&format!("{name}-project"));
+    let cache = isolated_cache(name);
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    let local_edit = "build:\n\tgo build -tags local ./...";
+    fs::write(project.join("Makefile"), local_edit).unwrap();
+    (project, cache, local_edit)
+}
+
+#[test]
+fn on_conflict_skip_keeps_local_file_and_records_version() {
+    let (project, cache, local_edit) = project_with_conflict("on-conflict-skip");
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--on-conflict", "skip"],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --on-conflict skip");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        local_edit
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "{project_toml}"
+    );
+}
+
+#[test]
+fn on_conflict_theirs_overwrites_local_file() {
+    let (project, cache, _) = project_with_conflict("on-conflict-theirs");
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--on-conflict", "theirs"],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --on-conflict theirs");
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-v"),
+        "template version not applied: {makefile}"
+    );
+}
+
+#[test]
+fn update_var_supplies_new_variable_without_default() {
+    let repo = make_template_repo("update-var");
+    let project = tmp_dir("update-var-project");
+    let cache = isolated_cache("update-var");
+    init_project(&repo, &project, &cache);
+    let template_toml = format!(
+        "{BASE_TEMPLATE_TOML}\n[[variables]]\nname = \"team\"\ndescription = \"Owning team\"\n"
+    );
+    fs::remove_file(repo.join("files/Makefile")).unwrap();
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            ("files/Makefile.j2", "# owner: {{ team }}"),
+        ],
+    );
+
+    let without = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert!(
+        !without.status.success(),
+        "a variable without default must be required"
+    );
+    let stderr = String::from_utf8_lossy(&without.stderr);
+    assert!(
+        stderr.contains("team"),
+        "error must name the variable: {stderr}"
+    );
+
+    let with = run_tekton(
+        &["update", "--yes", "--no-hooks", "--var", "team=payments"],
+        &project,
+        &cache,
+    );
+    assert_success(&with, "update --var");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        "# owner: payments"
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("team = \"payments\""),
+        "{project_toml}"
+    );
+}
+
+#[test]
+fn diff_exit_codes_separate_updates_from_errors() {
+    let repo = make_template_repo("diff-exit");
+    let project = tmp_dir("diff-exit-project");
+    let cache = isolated_cache("diff-exit");
+    init_project(&repo, &project, &cache);
+
+    let up_to_date = run_tekton(&["diff"], &project, &cache);
+    assert_eq!(up_to_date.status.code(), Some(0));
+
+    add_template_v110(&repo);
+    let update_available = run_tekton(&["diff"], &project, &cache);
+    assert_eq!(update_available.status.code(), Some(1));
+
+    let not_a_project = run_tekton(&["diff"], &tmp_dir("diff-exit-empty"), &cache);
+    assert_eq!(not_a_project.status.code(), Some(2));
+}
+
+#[test]
+fn dry_run_is_allowed_on_dirty_tree() {
+    let repo = make_template_repo("dry-run-dirty");
+    let project = tmp_dir("dry-run-dirty-project");
+    let cache = isolated_cache("dry-run-dirty");
+    init_project(&repo, &project, &cache);
+    git(&project, &["init", "-q"]);
+    add_template_v110(&repo);
+
+    let dry_run = run_tekton(&["update", "--dry-run", "--yes"], &project, &cache);
+    assert_success(&dry_run, "update --dry-run on a dirty tree");
+
+    let real = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert!(
+        !real.status.success(),
+        "a real update must still refuse a dirty tree"
+    );
+}
+
+#[test]
+fn update_var_changing_existing_value_is_not_a_conflict() {
+    let repo = tmp_dir("repo-var-change");
+    git(&repo, &["init"]);
+    git(&repo, &["checkout", "-b", "main"]);
+    release(
+        &repo,
+        "1.0.0",
+        &[
+            ("template.toml", BASE_TEMPLATE_TOML),
+            ("files/Makefile.j2", "svc={{ service_name }}"),
+        ],
+    );
+    let project = tmp_dir("var-change-project");
+    let cache = isolated_cache("var-change");
+    init_project(&repo, &project, &cache);
+    release(
+        &repo,
+        "1.1.0",
+        &[("files/Makefile.j2", "svc={{ service_name }} v2")],
+    );
+
+    let output = run_tekton(
+        &[
+            "update",
+            "--yes",
+            "--no-hooks",
+            "--var",
+            "service_name=billing",
+        ],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --var on an existing variable");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        "svc=billing v2"
+    );
+}

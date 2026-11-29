@@ -4,10 +4,9 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 
-use super::types::GitSource;
+use super::types::{GitSource, without_credentials};
 use crate::constants::{
-    APP_NAME, CACHE_TEMPLATES_DIR, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH,
-    GIT_TAG_PEELING_SUFFIX, xdg_cache_dir,
+    APP_NAME, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH, GIT_TAG_PEELING_SUFFIX,
 };
 use crate::registry::version_cache::VersionEntry;
 
@@ -47,7 +46,10 @@ pub fn fetch_versions_with_dates(
         .context("failed to run git clone --bare")?;
 
     if !status.success() {
-        bail!("git clone --bare failed for '{}'", source.repo_url);
+        bail!(
+            "git clone --bare failed for '{}'",
+            without_credentials(&source.repo_url)
+        );
     }
     crate::output::progress_done(&format!("\r✓ Fetched version history for {cache_name}   "));
 
@@ -63,6 +65,12 @@ pub fn fetch_versions_with_dates(
         .context("failed to run git for-each-ref")?;
 
     std::fs::remove_dir_all(&bare_dir).ok();
+    if !refs_output.status.success() {
+        bail!(
+            "git for-each-ref failed: {}",
+            String::from_utf8_lossy(&refs_output.stderr)
+        );
+    }
 
     let stdout = String::from_utf8_lossy(&refs_output.stdout);
     Ok(parse_entries_with_dates(&stdout))
@@ -73,7 +81,7 @@ pub fn fetch_version(
     template_name: &str,
     version: &Version,
 ) -> Result<PathBuf> {
-    let cache = cached_path(template_name, version);
+    let cache = super::cache::version_dir(source, template_name, version);
 
     if cache.exists() {
         return Ok(cache);
@@ -84,17 +92,7 @@ pub fn fetch_version(
     clone_at_tag(&source.repo_url, version, &tmp)?;
     crate::output::progress_done(&format!("\r✓ Fetched {template_name} {version}   "));
 
-    std::fs::create_dir_all(cache.parent().unwrap())
-        .context("failed to create template cache directory")?;
-
-    // Use rename; if it fails because another process already populated the cache, use that.
-    if let Err(e) = std::fs::rename(&tmp, &cache) {
-        std::fs::remove_dir_all(&tmp).ok();
-        if !cache.exists() {
-            return Err(e)
-                .with_context(|| format!("failed to move template to cache: {}", cache.display()));
-        }
-    }
+    super::cache::move_into_cache(&tmp, &cache)?;
 
     Ok(cache)
 }
@@ -169,7 +167,10 @@ fn clone_at_tag(repo_url: &str, version: &Version, dest: &Path) -> Result<()> {
         }
     }
 
-    bail!("git clone failed: no matching tag for version {version} in '{repo_url}'");
+    bail!(
+        "git clone failed: no matching tag for version {version} in '{}'",
+        without_credentials(repo_url)
+    );
 }
 
 fn try_clone(repo_url: &str, tag: &str, dest: &Path) -> Result<()> {
@@ -196,26 +197,22 @@ fn try_clone(repo_url: &str, tag: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn cached_path(template_name: &str, version: &Version) -> PathBuf {
-    xdg_cache_dir()
-        .join(APP_NAME)
-        .join(CACHE_TEMPLATES_DIR)
-        .join(template_name)
-        .join(version.to_string())
-}
-
 fn bare_clone_dir(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{APP_NAME}-bare-{name}"))
+    unique_temp_dir(&format!("bare-{name}"))
 }
 
 fn tempdir(template_name: &str, version: &Version) -> PathBuf {
+    unique_temp_dir(&format!("{template_name}-{version}"))
+}
+
+/// A temp path no concurrent tekton run will pick, so parallel runs never
+/// delete each other's clones.
+fn unique_temp_dir(label: &str) -> PathBuf {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .subsec_nanos();
     let pid = std::process::id();
-    std::env::temp_dir().join(format!(
-        "{APP_NAME}-{template_name}-{version}-{pid}-{nonce}"
-    ))
+    std::env::temp_dir().join(format!("{APP_NAME}-{label}-{pid}-{nonce}"))
 }

@@ -121,7 +121,7 @@ tekton init --source https://github.com/tekton-hub/go-service --force ./existing
 | `--source URL` | Use a git URL or local path directly, bypassing the registry |
 | `--var KEY=VALUE` | Override a template variable (repeatable) |
 | `--version VERSION` | Use a specific version instead of the latest |
-| `--force` | Overwrite platform files if the directory is not empty |
+| `--force` | Initialize into a non-empty directory: platform files are overwritten, other existing files are kept |
 | `--no-hooks` | Skip pre- and post-init hooks |
 
 When `--source` is given and `TEMPLATE` is omitted, the name is read from the template's own `template.toml`.
@@ -150,6 +150,8 @@ tekton update --dry-run
 | `--yes` | Apply without any prompts (for CI); see below |
 | `--dry-run` | Show a unified diff of all changes without applying anything |
 | `--version VERSION` | Update to a specific version instead of the latest |
+| `--var KEY=VALUE` | Set a template variable (repeatable); saved to `project.toml` |
+| `--on-conflict POLICY` | Resolve locally modified platform files: `ask`, `fail`, `skip` (keep yours) or `theirs` (take the template's). Default: `ask` in a terminal, `fail` otherwise |
 | `--no-hooks` | Skip pre- and post-update hooks |
 
 Only files listed in `platform_files` are ever modified. Files you own are never touched unless they conflict with a platform file change, in which case you are prompted.
@@ -158,8 +160,8 @@ Each version is applied and recorded in `project.toml` one at a time, so an inte
 
 With `--yes`, or when no terminal is attached, `tekton update` never prompts:
 
-- a variable introduced by a new template version takes its `default`; if it has none, the update fails and names the variable — add it under `[vars]` in `project.toml`;
-- a platform file you modified locally stops the update before that version is written, listing the files; resolve them by running `tekton update` in a terminal.
+- a variable introduced by a new template version takes its `default`; if it has none, the update fails and names the variable — pass it with `--var`;
+- a platform file you modified locally stops the update before that version is written, listing the files (`--on-conflict=fail`); pass `--on-conflict=skip` or `--on-conflict=theirs` to resolve them without a terminal.
 
 Without `--yes` and without a terminal, the update refuses to start.
 
@@ -170,6 +172,8 @@ Show a unified diff of what would change on the next update without modifying an
 ```
 tekton diff
 ```
+
+Exit codes: `0` — up to date, `1` — a newer version is available (the diff is printed), `2` — error. A project created from a local template has nothing to diff and exits `0`.
 
 ### `tekton status`
 
@@ -308,7 +312,9 @@ Registry data is cached in `~/.cache/tekton/`. Data is always refreshed on each 
 
 tekton uses git for all template fetching, so any credentials already configured for git work automatically — SSH keys, git credential store, macOS Keychain, and so on.
 
-For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`. Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
+Credentials embedded in a template source URL (`https://user:token@host/repo`) are used for that `init` only and are not saved to `project.toml`, which is meant to be committed. Later `tekton update` and `tekton diff` runs, including in CI, need git to find the credentials itself, e.g. through a credential helper or an SSH key. SSH user names (`ssh://git@host/repo`) are kept.
+
+For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`; set `TEKTON_TOKEN_HOST` to send it only to that registry host (case-insensitive; a port is ignored). Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
 
 ## Authoring Templates
 
@@ -462,6 +468,8 @@ git push origin 1.2.0
 ```
 
 Both `1.2.0` and `v1.2.0` are recognised. tekton fetches versions with `git ls-remote` (no clone needed) and displays them with `tekton versions`.
+
+Prerelease tags such as `2.0.0-rc.1` are never picked as the latest version and are skipped as intermediate update steps. Use them explicitly with `--version 2.0.0-rc.1`.
 
 ### Hooks
 

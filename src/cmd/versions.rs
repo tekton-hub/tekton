@@ -5,7 +5,8 @@ use semver::Version;
 use crate::auth;
 use crate::cli::VersionsArgs;
 use crate::config::Config;
-use crate::registry::{cache, fetch, merge, version_cache};
+use crate::registry::{fetch, merge, version_cache};
+use crate::template::cache as template_cache;
 use crate::template::{GitSource, source::fetch_versions_with_dates};
 
 pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
@@ -16,7 +17,14 @@ pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
     let cache_name = args
         .template
         .clone()
-        .unwrap_or_else(|| "_versions_tmp".to_string());
+        // Without a name, key the version cache by the source so two `--source`
+        // lookups never read each other's versions.
+        .unwrap_or_else(|| {
+            format!(
+                "_source-{}",
+                template_cache::source_key(&git_source.repo_url)
+            )
+        });
 
     let entries = if args.cached {
         version_cache::load(&cache_name).unwrap_or_default()
@@ -34,6 +42,7 @@ pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
     let latest = entries
         .iter()
         .filter_map(|e| Version::parse(&e.version).ok())
+        .filter(|v| v.pre.is_empty())
         .max()
         .map(|v| v.to_string());
 
@@ -74,8 +83,7 @@ fn resolve_source(args: &VersionsArgs, config: &Config) -> Result<String> {
         .registries
         .iter()
         .filter_map(|r| {
-            cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
+            fetch::cached_or_fetch(&r.url, config.cache_ttl_seconds, &auth_env, netrc_path)
         })
         .collect();
 

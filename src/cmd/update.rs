@@ -1,29 +1,26 @@
 use std::env;
 use std::io::IsTerminal;
-use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use semver::Version;
 
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
-use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::constants::LOCAL_VERSION;
 use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, source};
+use crate::template::{GitSource, TemplateMeta, cache, source, versions};
 use crate::update::plan::UpdateStep;
-use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
+use crate::update::{ConflictPolicy, PlanInputs, apply_files, build_plan, build_step};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
     let project_config = project::load(&project_dir)?;
 
-    check_dirty_repo(&project_dir, &config.on_dirty_repo)?;
-
-    if project_config.tekton.version == "local" {
+    if project_config.tekton.version == LOCAL_VERSION {
         output::warning(
             "this project was initialized from a local template — update is not available",
         );
@@ -55,11 +52,8 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
             .with_context(|| format!("version {v} not found for template '{template_name}'"))?
             .clone()
     } else {
-        versions
-            .iter()
-            .last()
-            .with_context(|| format!("no versions found for template '{template_name}'"))?
-            .clone()
+        versions::default_target(&versions, &current)
+            .with_context(|| format!("no stable versions found for template '{template_name}'"))?
     };
 
     if current >= latest {
@@ -67,7 +61,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         return Ok(());
     }
 
-    let steps = versions_between(&source_url, &current, &latest)?;
+    let steps = versions::update_steps(&versions, &current, &latest);
 
     // The current version is the 3-way base; it may be missing from a cold cache.
     source::fetch_version(&source_url, template_name, &current)?;
@@ -75,19 +69,24 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         source::fetch_version(&source_url, template_name, version)?;
     }
 
-    let cache_root = template_cache_root();
-    let meta = load_meta_for_version(&cache_root, template_name, &latest)?;
+    let meta = TemplateMeta::load(&cache::version_dir(&source_url, template_name, &latest))?;
 
     // `--yes` promises an unattended run, so it never blocks on a prompt either.
     let interactive = !args.yes && std::io::stdin().is_terminal();
+    let on_conflict = conflict_policy(args.on_conflict, interactive)?;
+
     // Collected before planning so the preview renders new variables too.
-    let vars = prompt::collect_variables(&meta.variables, &project_config.vars, interactive)?;
+    // `--var` wins over the values saved in project.toml.
+    prompt::warn_undeclared(&meta.variables, args.vars.iter().map(|(key, _)| key));
+    let mut overrides = project_config.vars.clone();
+    overrides.extend(args.vars.iter().cloned());
+    let vars = prompt::collect_variables(&meta.variables, &overrides, interactive)?;
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
-        template_cache_root: &cache_root,
-        platform_files: &meta.platform_files,
-        template_mode: &meta.template_mode,
+        source: &source_url,
+        start_version: &current,
+        start_vars: &project_config.vars,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
@@ -96,6 +95,9 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         crate::cmd::diff::print_plan(&plan, true);
         return Ok(());
     }
+
+    // Only a real update writes files, so a dry run is allowed on a dirty tree.
+    check_dirty_repo(&project_dir, &config.on_dirty_repo)?;
 
     if !args.yes {
         if !interactive {
@@ -112,11 +114,11 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let hooks_enabled = config.hooks_enabled && !args.no_hooks;
     let mut previous = &current;
     for version in &steps {
-        let step_dir = cache_root.join(template_name).join(version.to_string());
+        let step_dir = cache::version_dir(&source_url, template_name, version);
 
         // Refuse before the pre-update hook runs, so a refused step has no side
         // effects at all; the step is re-planned after the hook below.
-        if !interactive {
+        if on_conflict == ConflictPolicy::Fail {
             ensure_no_conflicts(&build_step(&inputs, previous, version)?, previous)?;
         }
 
@@ -133,10 +135,10 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         }
 
         let step = build_step(&inputs, previous, version)?;
-        if !interactive {
+        if on_conflict == ConflictPolicy::Fail {
             ensure_no_conflicts(&step, previous)?;
         }
-        apply_files(&step, &project_dir)?;
+        apply_files(&step, &project_dir, on_conflict)?;
         project::update_vars(&project_dir, &vars)?;
         project::update_version(&project_dir, &version.to_string())?;
 
@@ -196,24 +198,8 @@ fn check_dirty_repo(project_dir: &std::path::Path, behavior: &DirtyRepoBehavior)
     }
 }
 
-fn template_cache_root() -> PathBuf {
-    xdg_cache_dir().join(APP_NAME).join(CACHE_TEMPLATES_DIR)
-}
-
-fn load_meta_for_version(
-    cache_root: &std::path::Path,
-    template_name: &str,
-    version: &Version,
-) -> Result<crate::template::TemplateMeta> {
-    let template_dir = cache_root.join(template_name).join(version.to_string());
-    let path = template_dir.join(TEMPLATE_TOML);
-    let content = std::fs::read_to_string(&path)
-        .with_context(|| format!("template.toml not found: {}", path.display()))?;
-    toml::from_str(&content).context("invalid template.toml")
-}
-
-/// In non-interactive mode a locally modified platform file cannot be resolved
-/// by asking, so the step is refused before any of its files are written.
+/// Under `--on-conflict=fail` (the default without a terminal) a locally
+/// modified platform file refuses the step before any of its files are written.
 fn ensure_no_conflicts(step: &UpdateStep, previous: &Version) -> Result<()> {
     let conflicts: Vec<&str> = step
         .file_diffs
@@ -225,9 +211,22 @@ fn ensure_no_conflicts(step: &UpdateStep, previous: &Version) -> Result<()> {
         return Ok(());
     }
     bail!(
-        "cannot apply {} non-interactively: locally modified platform files: {}. \
-         Project left at {previous}; run `tekton update` in a terminal to resolve them",
+        "cannot apply {}: locally modified platform files: {}. Project left at {previous}; \
+         run `tekton update` in a terminal, or pass --on-conflict=skip|theirs",
         step.version,
         conflicts.join(", ")
     )
+}
+
+/// `--on-conflict` if given, else ask when a terminal is attached and fail
+/// otherwise; asking without a terminal is refused up front.
+fn conflict_policy(requested: Option<ConflictPolicy>, interactive: bool) -> Result<ConflictPolicy> {
+    match requested {
+        Some(ConflictPolicy::Ask) if !interactive => {
+            bail!("--on-conflict=ask needs a terminal; use fail, skip or theirs with --yes")
+        }
+        Some(policy) => Ok(policy),
+        None if interactive => Ok(ConflictPolicy::Ask),
+        None => Ok(ConflictPolicy::Fail),
+    }
 }
