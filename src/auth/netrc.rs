@@ -95,6 +95,6 @@ mod tests {
     fn returns_none_for_unknown_host() {
         let content = "machine github.com login u password p";
         let creds = parse(content);
-        assert!(creds.get("unknown.com").is_none());
+        assert!(!creds.contains_key("unknown.com"));
     }
 }

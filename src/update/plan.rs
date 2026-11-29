@@ -22,6 +22,7 @@ pub struct UpdatePlan {
     pub steps: Vec<UpdateStep>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     template_name: &str,
     from_version: &Version,

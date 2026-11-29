@@ -171,11 +171,11 @@ fn prompt_variables(theme: &ColorfulTheme) -> Result<Vec<ScaffoldVar>> {
 
 fn collect_files(source: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    collect_files_recursive(source, source, &mut files)?;
+    collect_files_recursive(source, &mut files)?;
     Ok(files)
 }
 
-fn collect_files_recursive(root: &Path, current: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_files_recursive(current: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
     for entry in std::fs::read_dir(current)
         .with_context(|| format!("failed to read directory: {}", current.display()))?
     {
@@ -189,7 +189,7 @@ fn collect_files_recursive(root: &Path, current: &Path, files: &mut Vec<PathBuf>
         }
 
         if path.is_dir() {
-            collect_files_recursive(root, &path, files)?;
+            collect_files_recursive(&path, files)?;
         } else {
             files.push(path);
         }

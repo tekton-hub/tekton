@@ -92,12 +92,14 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 fn resolve_directory_and_name(args: &InitArgs) -> (std::path::PathBuf, Option<String>) {
     let default_dir = std::path::PathBuf::from(".");
 
-    if args.source.is_some() && args.directory.is_none() {
-        if let Some(t) = &args.template {
-            let p = std::path::Path::new(t);
-            if p.is_absolute() || t.starts_with("./") || t.starts_with("../") {
-                return (p.to_path_buf(), None);
-            }
+    let positional_path = args
+        .template
+        .as_deref()
+        .filter(|_| args.source.is_some() && args.directory.is_none());
+    if let Some(t) = positional_path {
+        let p = std::path::Path::new(t);
+        if p.is_absolute() || t.starts_with("./") || t.starts_with("../") {
+            return (p.to_path_buf(), None);
         }
     }
 

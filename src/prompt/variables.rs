@@ -111,10 +111,7 @@ fn validate_override(var: &Variable, value: &str) -> Result<()> {
         let re = Regex::new(pattern)
             .with_context(|| format!("invalid regex in variable '{}': {}", var.name, pattern))?;
         if !re.is_match(value) {
-            let msg = var
-                .validate_message
-                .as_deref()
-                .unwrap_or_else(|| pattern.as_str());
+            let msg = var.validate_message.as_deref().unwrap_or(pattern.as_str());
             bail!("invalid value '{}' for '{}': {}", value, var.name, msg);
         }
     }
