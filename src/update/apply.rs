@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -12,6 +12,16 @@ use super::plan::UpdateStep;
 /// Writes the step's platform file changes into the project, asking about
 /// files the user modified locally.
 pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
+    // Validate every destination first, so a refused path cannot leave the step
+    // half-written.
+    for diff in step
+        .file_diffs
+        .iter()
+        .filter(|diff| diff.status != FileStatus::Unchanged)
+    {
+        destination(project_dir, &diff.path)?;
+    }
+
     for diff in &step.file_diffs {
         match diff.status {
             FileStatus::Updated => {
@@ -32,9 +42,7 @@ pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
 }
 
 fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&[u8]>) -> Result<()> {
-    let relative = safe_path::relative(Path::new(relative))?;
-    safe_path::ensure_no_symlink(project_dir, relative)?;
-    let dst = project_dir.join(relative);
+    let dst = destination(project_dir, relative)?;
 
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent)
@@ -53,4 +61,11 @@ fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&[u8]
             Ok(())
         }
     }
+}
+
+/// The confined, symlink-free path inside `project_dir` for a platform file.
+fn destination(project_dir: &Path, relative: &str) -> Result<PathBuf> {
+    let relative = safe_path::relative(Path::new(relative))?;
+    safe_path::ensure_no_symlink(project_dir, &relative)?;
+    Ok(project_dir.join(relative))
 }

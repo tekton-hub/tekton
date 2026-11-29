@@ -114,6 +114,12 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     for version in &steps {
         let step_dir = cache_root.join(template_name).join(version.to_string());
 
+        // Refuse before the pre-update hook runs, so a refused step has no side
+        // effects at all; the step is re-planned after the hook below.
+        if !interactive {
+            ensure_no_conflicts(&build_step(&inputs, previous, version)?, previous)?;
+        }
+
         if hooks_enabled {
             hooks::run_all(
                 &hooks::pre_update(&step_dir)?,

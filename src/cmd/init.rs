@@ -13,6 +13,7 @@ use crate::output;
 use crate::project;
 use crate::prompt;
 use crate::registry::{cache, fetch, merge};
+use crate::safe_path;
 use crate::template::{self, GitSource, Source, TemplateMeta, copy, render};
 
 pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
@@ -32,6 +33,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
                 .with_context(|| format!("local template not found: {}", path.display()))?;
             let meta = load_meta(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
+            safe_path::template_name(&name)?;
             (path, meta, name, "local".to_string())
         }
         Source::Git(ref git_source) => {
@@ -43,6 +45,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
             )?;
             let meta = load_meta(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
+            safe_path::template_name(&name)?;
             let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
             (final_dir, meta, name, version.to_string())
         }

@@ -630,3 +630,53 @@ fn hook_exec_resolves_relative_to_template() {
         "hook script from the template directory did not run in the project"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn update_refuses_template_file_behind_symlinked_directory() {
+    let repo = make_template_repo("symlinked-dir");
+    let project = tmp_dir("symlinked-dir-project");
+    let cache = isolated_cache("symlinked-dir");
+    init_project(&repo, &project, &cache);
+
+    let secret_dir = outside_path("secret-dir");
+    fs::create_dir_all(&secret_dir).unwrap();
+    fs::write(secret_dir.join("id_ed25519"), "PRIVATE KEY").unwrap();
+    std::os::unix::fs::symlink(&secret_dir, repo.join("files/keys")).unwrap();
+    let template_toml = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", "keys/id_ed25519"]"#,
+    );
+    release(&repo, "1.1.0", &[("template.toml", &template_toml)]);
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(!output.status.success(), "update must refuse the symlink");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("symlink"), "unexpected failure: {stderr}");
+    assert!(
+        !project.join("keys/id_ed25519").exists(),
+        "host file was copied into the project"
+    );
+    fs::remove_dir_all(&secret_dir).unwrap();
+}
+
+#[test]
+fn rerun_after_interrupted_step_treats_written_files_as_applied() {
+    let repo = make_template_repo("rerun");
+    let project = tmp_dir("rerun-project");
+    let cache = isolated_cache("rerun");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    // Simulate a step that wrote its files but died before recording 1.1.0.
+    fs::write(project.join("Makefile"), "build:\n\tgo build -v ./...").unwrap();
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert_success(&output, "re-run of interrupted update");
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "{project_toml}"
+    );
+}

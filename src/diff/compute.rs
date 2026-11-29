@@ -39,11 +39,13 @@ pub fn compute(
     for file in platform_files {
         let relative = safe_path::relative(Path::new(file))?;
 
-        let old_content = materialize(old_template_dir, relative, vars, mode)?;
-        let new_content = materialize(new_template_dir, relative, vars, mode)?;
-        let local_content = read_if_exists(&project_dir.join(relative))?;
+        let old_content = materialize(old_template_dir, &relative, vars, mode)?;
+        let new_content = materialize(new_template_dir, &relative, vars, mode)?;
+        let local_content = read_if_exists(&project_dir.join(&relative))?;
 
-        let status = if old_content == new_content {
+        // A local file already equal to the new content needs nothing, e.g. after
+        // an interrupted update wrote it but did not record the version.
+        let status = if old_content == new_content || local_content == new_content {
             FileStatus::Unchanged
         } else if local_content != old_content {
             FileStatus::LocallyModified
@@ -70,7 +72,7 @@ fn materialize(
     vars: &HashMap<String, String>,
     mode: &TemplateMode,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(src_file) = find_template_file(&template_dir.join(FILES_DIR), relative)? else {
+    let Some(src_file) = find_template_file(template_dir, relative)? else {
         return Ok(None);
     };
     if is_rendered(&src_file, mode) {
@@ -82,29 +84,35 @@ fn materialize(
 }
 
 /// Locates a platform file in a template's `files/`, also trying the `.j2`
-/// and `.jinja` source names. Symlinks are refused: they could pull host files
-/// such as SSH keys into the project.
-fn find_template_file(files_dir: &Path, relative: &Path) -> Result<Option<PathBuf>> {
-    let base = files_dir.join(relative);
+/// and `.jinja` source names. A symlink anywhere between the template root and
+/// the file is refused: it could pull host files such as SSH keys into the
+/// project.
+fn find_template_file(template_dir: &Path, relative: &Path) -> Result<Option<PathBuf>> {
+    let base = Path::new(FILES_DIR).join(relative);
     let candidates = [
         base.clone(),
         append_ext(&base, JINJA_EXT),
         append_ext(&base, JINJA_ALT_EXT),
     ];
     for candidate in candidates {
-        match std::fs::symlink_metadata(&candidate) {
-            Ok(meta) if meta.file_type().is_symlink() => {
+        safe_path::ensure_no_symlink(template_dir, &candidate)?;
+        let path = template_dir.join(&candidate);
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => {
                 bail!(
-                    "symlinks are not supported in templates: {}",
-                    candidate.display()
+                    "platform_files entries must be files, not directories: {}",
+                    relative.display()
                 )
             }
-            Ok(_) => return Ok(Some(candidate)),
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Ok(_) => return Ok(Some(path)),
+            // NotADirectory: an ancestor is a file in this version, so the
+            // entry simply does not exist here.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue;
+            }
             Err(e) => {
-                return Err(e).with_context(|| {
-                    format!("failed to read template file: {}", candidate.display())
-                });
+                return Err(e)
+                    .with_context(|| format!("failed to read template file: {}", path.display()));
             }
         }
     }

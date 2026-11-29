@@ -9,6 +9,7 @@ use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_d
 use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
+use crate::prompt;
 use crate::template::{GitSource, source};
 use crate::update::{PlanInputs, UpdatePlan, build_plan, versions_between};
 
@@ -49,13 +50,19 @@ pub fn run() -> Result<i32> {
     let cache_root = template_cache_root();
     let meta = load_meta(&cache_root, template_name, &latest)?;
 
+    // Same variables `update` would use, so the preview matches the update.
+    let vars = prompt::collect_variables(&meta.variables, &project_config.vars, false)
+        .unwrap_or_else(|e| {
+            output::warning(&format!("{e:#}; previewing without it"));
+            project_config.vars.clone()
+        });
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
         template_cache_root: &cache_root,
         platform_files: &meta.platform_files,
         template_mode: &meta.template_mode,
-        vars: &project_config.vars,
+        vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;
 

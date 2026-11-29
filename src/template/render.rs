@@ -18,6 +18,7 @@ pub fn render_dir(
     if !files_dir.exists() {
         return Ok(());
     }
+    safe_path::ensure_no_symlink(src, Path::new(FILES_DIR))?;
 
     walk_and_render(&files_dir, &files_dir, dst, vars, mode)
 }
@@ -72,7 +73,7 @@ fn render_file(
 
     let dst_relative = render_path(&dst_relative, vars)
         .with_context(|| format!("failed to render path: {}", dst_relative.display()))?;
-    safe_path::relative(&dst_relative).with_context(|| {
+    let dst_relative = safe_path::relative(&dst_relative).with_context(|| {
         format!(
             "unsafe destination for template file: {}",
             relative.display()
