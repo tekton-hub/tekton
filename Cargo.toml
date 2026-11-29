@@ -31,7 +31,6 @@ semver = { version = "1", features = ["serde"] }
 dirs = "6"
 owo-colors = "4"
 anyhow = "1"
-thiserror = "2"
 regex = "1"
 base64 = "0.22"
 url = "2"
