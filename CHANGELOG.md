@@ -17,7 +17,7 @@ All notable changes to this project will be documented in this file.
 - Fix multi-step updates flagging untouched files as locally modified
 - Record each applied version in `project.toml` immediately, so an interrupted update leaves the project consistent and can be re-run
 - Fix variables added in a new template version rendering as empty
-- Render platform files during update exactly as `init` does: respect `template_mode`, fail on template errors instead of writing raw template source, and compare contents as bytes
+- Render platform files during update exactly as `init` does: respect `template_mode`, fail on template errors instead of writing raw template source, and compare contents as bytes. Plain files containing `{{ }}` that an earlier update rendered by mistake are now reported as locally modified; restore them by hand
 - Never overwrite a local platform file that cannot be read
 - Accept the documented `version` field in registry entries, and report failing registries instead of hiding their templates
 - Resolve relative hook `exec` paths against the template directory, as documented
