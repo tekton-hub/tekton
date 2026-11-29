@@ -801,3 +801,102 @@ fn prerelease_is_not_picked_as_latest() {
         "explicit prerelease not applied: {makefile}"
     );
 }
+
+/// A project at 1.0.0 whose Makefile the user edited, with 1.1.0 changing it too.
+fn project_with_conflict(name: &str) -> (PathBuf, PathBuf, &'static str) {
+    let repo = make_template_repo(name);
+    let project = tmp_dir(&format!("{name}-project"));
+    let cache = isolated_cache(name);
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    let local_edit = "build:\n\tgo build -tags local ./...";
+    fs::write(project.join("Makefile"), local_edit).unwrap();
+    (project, cache, local_edit)
+}
+
+#[test]
+fn on_conflict_skip_keeps_local_file_and_records_version() {
+    let (project, cache, local_edit) = project_with_conflict("on-conflict-skip");
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--on-conflict", "skip"],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --on-conflict skip");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        local_edit
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "{project_toml}"
+    );
+}
+
+#[test]
+fn on_conflict_theirs_overwrites_local_file() {
+    let (project, cache, _) = project_with_conflict("on-conflict-theirs");
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--on-conflict", "theirs"],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --on-conflict theirs");
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-v"),
+        "template version not applied: {makefile}"
+    );
+}
+
+#[test]
+fn update_var_supplies_new_variable_without_default() {
+    let repo = make_template_repo("update-var");
+    let project = tmp_dir("update-var-project");
+    let cache = isolated_cache("update-var");
+    init_project(&repo, &project, &cache);
+    let template_toml = format!(
+        "{BASE_TEMPLATE_TOML}\n[[variables]]\nname = \"team\"\ndescription = \"Owning team\"\n"
+    );
+    fs::remove_file(repo.join("files/Makefile")).unwrap();
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            ("files/Makefile.j2", "# owner: {{ team }}"),
+        ],
+    );
+
+    let without = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert!(
+        !without.status.success(),
+        "a variable without default must be required"
+    );
+    let stderr = String::from_utf8_lossy(&without.stderr);
+    assert!(
+        stderr.contains("team"),
+        "error must name the variable: {stderr}"
+    );
+
+    let with = run_tekton(
+        &["update", "--yes", "--no-hooks", "--var", "team=payments"],
+        &project,
+        &cache,
+    );
+    assert_success(&with, "update --var");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        "# owner: payments"
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("team = \"payments\""),
+        "{project_toml}"
+    );
+}

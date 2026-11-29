@@ -13,7 +13,7 @@ use crate::project;
 use crate::prompt;
 use crate::template::{GitSource, TemplateMeta, cache, source, versions};
 use crate::update::plan::UpdateStep;
-use crate::update::{PlanInputs, apply_files, build_plan, build_step};
+use crate::update::{ConflictPolicy, PlanInputs, apply_files, build_plan, build_step};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -75,8 +75,13 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
 
     // `--yes` promises an unattended run, so it never blocks on a prompt either.
     let interactive = !args.yes && std::io::stdin().is_terminal();
+    let on_conflict = conflict_policy(args.on_conflict, interactive)?;
+
     // Collected before planning so the preview renders new variables too.
-    let vars = prompt::collect_variables(&meta.variables, &project_config.vars, interactive)?;
+    // `--var` wins over the values saved in project.toml.
+    let mut overrides = project_config.vars.clone();
+    overrides.extend(args.vars.iter().cloned());
+    let vars = prompt::collect_variables(&meta.variables, &overrides, interactive)?;
     let inputs = PlanInputs {
         template_name,
         project_dir: &project_dir,
@@ -109,7 +114,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
 
         // Refuse before the pre-update hook runs, so a refused step has no side
         // effects at all; the step is re-planned after the hook below.
-        if !interactive {
+        if on_conflict == ConflictPolicy::Fail {
             ensure_no_conflicts(&build_step(&inputs, previous, version)?, previous)?;
         }
 
@@ -126,10 +131,10 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         }
 
         let step = build_step(&inputs, previous, version)?;
-        if !interactive {
+        if on_conflict == ConflictPolicy::Fail {
             ensure_no_conflicts(&step, previous)?;
         }
-        apply_files(&step, &project_dir)?;
+        apply_files(&step, &project_dir, on_conflict)?;
         project::update_vars(&project_dir, &vars)?;
         project::update_version(&project_dir, &version.to_string())?;
 
@@ -189,8 +194,8 @@ fn check_dirty_repo(project_dir: &std::path::Path, behavior: &DirtyRepoBehavior)
     }
 }
 
-/// In non-interactive mode a locally modified platform file cannot be resolved
-/// by asking, so the step is refused before any of its files are written.
+/// Under `--on-conflict=fail` (the default without a terminal) a locally
+/// modified platform file refuses the step before any of its files are written.
 fn ensure_no_conflicts(step: &UpdateStep, previous: &Version) -> Result<()> {
     let conflicts: Vec<&str> = step
         .file_diffs
@@ -202,9 +207,22 @@ fn ensure_no_conflicts(step: &UpdateStep, previous: &Version) -> Result<()> {
         return Ok(());
     }
     bail!(
-        "cannot apply {} non-interactively: locally modified platform files: {}. \
-         Project left at {previous}; run `tekton update` in a terminal to resolve them",
+        "cannot apply {}: locally modified platform files: {}. Project left at {previous}; \
+         run `tekton update` in a terminal, or pass --on-conflict=skip|theirs",
         step.version,
         conflicts.join(", ")
     )
+}
+
+/// `--on-conflict` if given, else ask when a terminal is attached and fail
+/// otherwise; asking without a terminal is refused up front.
+fn conflict_policy(requested: Option<ConflictPolicy>, interactive: bool) -> Result<ConflictPolicy> {
+    match requested {
+        Some(ConflictPolicy::Ask) if !interactive => {
+            bail!("--on-conflict=ask needs a terminal; use fail, skip or theirs with --yes")
+        }
+        Some(policy) => Ok(policy),
+        None if interactive => Ok(ConflictPolicy::Ask),
+        None => Ok(ConflictPolicy::Fail),
+    }
 }

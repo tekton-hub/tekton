@@ -150,6 +150,8 @@ tekton update --dry-run
 | `--yes` | Apply without any prompts (for CI); see below |
 | `--dry-run` | Show a unified diff of all changes without applying anything |
 | `--version VERSION` | Update to a specific version instead of the latest |
+| `--var KEY=VALUE` | Set a template variable (repeatable); saved to `project.toml` |
+| `--on-conflict POLICY` | Resolve locally modified platform files: `ask`, `fail`, `skip` (keep yours) or `theirs` (take the template's). Default: `ask` in a terminal, `fail` otherwise |
 | `--no-hooks` | Skip pre- and post-update hooks |
 
 Only files listed in `platform_files` are ever modified. Files you own are never touched unless they conflict with a platform file change, in which case you are prompted.
@@ -158,8 +160,8 @@ Each version is applied and recorded in `project.toml` one at a time, so an inte
 
 With `--yes`, or when no terminal is attached, `tekton update` never prompts:
 
-- a variable introduced by a new template version takes its `default`; if it has none, the update fails and names the variable — add it under `[vars]` in `project.toml`;
-- a platform file you modified locally stops the update before that version is written, listing the files; resolve them by running `tekton update` in a terminal.
+- a variable introduced by a new template version takes its `default`; if it has none, the update fails and names the variable — pass it with `--var`;
+- a platform file you modified locally stops the update before that version is written, listing the files (`--on-conflict=fail`); pass `--on-conflict=skip` or `--on-conflict=theirs` to resolve them without a terminal.
 
 Without `--yes` and without a terminal, the update refuses to start.
 
@@ -308,7 +310,7 @@ Registry data is cached in `~/.cache/tekton/`. Data is always refreshed on each 
 
 tekton uses git for all template fetching, so any credentials already configured for git work automatically — SSH keys, git credential store, macOS Keychain, and so on.
 
-For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`. Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
+For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`; set `TEKTON_TOKEN_HOST` to send it only to that registry host. Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
 
 ## Authoring Templates
 

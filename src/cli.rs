@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+pub use crate::update::ConflictPolicy;
+
 #[derive(Parser)]
 #[command(
     name = "tekton",
@@ -93,6 +95,12 @@ pub struct UpdateArgs {
     /// Update to a specific version instead of the latest
     #[arg(long)]
     pub version: Option<String>,
+    /// Set template variables (key=value); saved to project.toml
+    #[arg(long = "var", value_parser = parse_var, action = clap::ArgAction::Append)]
+    pub vars: Vec<(String, String)>,
+    /// What to do with a platform file you modified locally [default: ask, or fail without a terminal]
+    #[arg(long, value_enum)]
+    pub on_conflict: Option<ConflictPolicy>,
 }
 
 #[derive(clap::Args)]

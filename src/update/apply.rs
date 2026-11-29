@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::diff::FileStatus;
 use crate::output;
@@ -9,9 +9,27 @@ use crate::safe_path;
 
 use super::plan::UpdateStep;
 
-/// Writes the step's platform file changes into the project, asking about
-/// files the user modified locally.
-pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
+/// How `update` resolves a platform file that the template changed and the
+/// user modified locally.
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+pub enum ConflictPolicy {
+    /// Ask for each file (needs a terminal)
+    Ask,
+    /// Stop before writing the version
+    Fail,
+    /// Keep the local file
+    Skip,
+    /// Overwrite with the template's version
+    Theirs,
+}
+
+/// Writes the step's platform file changes into the project, resolving files
+/// the user modified locally according to `on_conflict`.
+pub fn apply_files(
+    step: &UpdateStep,
+    project_dir: &Path,
+    on_conflict: ConflictPolicy,
+) -> Result<()> {
     // Validate every destination first, so a refused path cannot leave the step
     // half-written.
     for diff in step
@@ -28,7 +46,12 @@ pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
                 write_platform_file(project_dir, &diff.path, diff.template_content.as_deref())?;
             }
             FileStatus::LocallyModified => {
-                let accept = prompt::resolve_conflict(diff)?;
+                let accept = match on_conflict {
+                    ConflictPolicy::Ask => prompt::resolve_conflict(diff)?,
+                    ConflictPolicy::Theirs => true,
+                    ConflictPolicy::Skip => false,
+                    ConflictPolicy::Fail => bail!("locally modified platform file: {}", diff.path),
+                };
                 if accept {
                     write_platform_file(project_dir, &diff.path, diff.template_content.as_deref())?;
                 } else {

@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
 - Prerelease tags (`2.0.0-rc.1`) are no longer picked as the latest version or applied as intermediate update steps; request them with `--version`
 
 ### New Features
+- `tekton update --var KEY=VALUE` sets template variables, e.g. ones a new version introduces, without a terminal
+- `tekton update --on-conflict ask|fail|skip|theirs` resolves locally modified platform files without prompting
+- `TEKTON_TOKEN_HOST` restricts `TEKTON_TOKEN` to one registry host
 
 ### Bugfixes
 - Key the template cache by source URL, so a fork with the same template name and version no longer reuses the upstream's cached files. Templates cached by earlier versions are fetched again once
