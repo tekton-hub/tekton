@@ -87,11 +87,8 @@ fn render_file(
             .with_context(|| format!("failed to create directory: {}", parent.display()))?;
     }
 
-    if is_template || matches!(mode, TemplateMode::All) {
-        let content = std::fs::read_to_string(src_file)
-            .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
-        let rendered = apply_template(&content, vars)
-            .with_context(|| format!("failed to render: {}", src_file.display()))?;
+    if is_rendered(src_file, mode) {
+        let rendered = render_file_content(src_file, vars)?;
         std::fs::write(&dst_file, rendered)
             .with_context(|| format!("failed to write: {}", dst_file.display()))?;
     } else {
@@ -129,4 +126,20 @@ fn strip_template_extension(path: &Path) -> std::path::PathBuf {
         Some(parent) if parent != Path::new("") => parent.join(stem),
         _ => Path::new(stem).to_path_buf(),
     }
+}
+
+/// Whether `src_file` goes through Jinja rather than being copied verbatim.
+/// This is the single rule shared by `init` and by update diffs, so both see
+/// the same bytes for the same template file.
+pub fn is_rendered(src_file: &Path, mode: &TemplateMode) -> bool {
+    is_template_file(src_file) || matches!(mode, TemplateMode::All)
+}
+
+/// Renders a template file; any read or render error is fatal rather than
+/// silently falling back to the raw template source.
+pub fn render_file_content(src_file: &Path, vars: &HashMap<String, String>) -> Result<String> {
+    let content = std::fs::read_to_string(src_file)
+        .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
+    apply_template(&content, vars)
+        .with_context(|| format!("failed to render: {}", src_file.display()))
 }

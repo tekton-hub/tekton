@@ -4,8 +4,8 @@ use similar::{ChangeTag, DiffTag, TextDiff};
 use super::compute::FileDiff;
 
 pub fn print_unified(diff: &FileDiff) {
-    let old = diff.local_content.as_deref().unwrap_or("");
-    let new = diff.template_content.as_deref().unwrap_or("");
+    let old = String::from_utf8_lossy(diff.local_content.as_deref().unwrap_or_default());
+    let new = String::from_utf8_lossy(diff.template_content.as_deref().unwrap_or_default());
 
     let (header_old, header_new) = if diff.local_content.is_none() {
         ("/dev/null".to_string(), format!("b/{}", diff.path))
@@ -22,7 +22,7 @@ pub fn print_unified(diff: &FileDiff) {
     println!("{}", format!("--- {header_old}").bold());
     println!("{}", format!("+++ {header_new}").bold());
 
-    let text_diff = TextDiff::from_lines(old, new);
+    let text_diff = TextDiff::from_lines(old.as_ref(), new.as_ref());
 
     for group in text_diff.grouped_ops(3) {
         let old_start = group.first().unwrap().old_range().start + 1;

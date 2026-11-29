@@ -31,7 +31,7 @@ pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&str>) -> Result<()> {
+fn write_platform_file(project_dir: &Path, relative: &str, content: Option<&[u8]>) -> Result<()> {
     let relative = safe_path::relative(Path::new(relative))?;
     safe_path::ensure_no_symlink(project_dir, relative)?;
     let dst = project_dir.join(relative);

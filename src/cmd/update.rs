@@ -87,6 +87,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         project_dir: &project_dir,
         template_cache_root: &cache_root,
         platform_files: &meta.platform_files,
+        template_mode: &meta.template_mode,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;

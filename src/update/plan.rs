@@ -6,6 +6,7 @@ use semver::Version;
 
 use crate::constants::MIGRATION_MD;
 use crate::diff::{FileDiff, compute};
+use crate::template::TemplateMode;
 
 #[derive(Debug)]
 pub struct UpdateStep {
@@ -28,6 +29,7 @@ pub struct PlanInputs<'a> {
     pub project_dir: &'a Path,
     pub template_cache_root: &'a Path,
     pub platform_files: &'a [String],
+    pub template_mode: &'a TemplateMode,
     pub vars: &'a HashMap<String, String>,
 }
 
@@ -83,6 +85,7 @@ pub fn build_step(
         inputs.project_dir,
         inputs.platform_files,
         inputs.vars,
+        inputs.template_mode,
     )?;
 
     Ok(UpdateStep {
