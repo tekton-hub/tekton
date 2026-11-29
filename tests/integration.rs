@@ -680,3 +680,36 @@ fn rerun_after_interrupted_step_treats_written_files_as_applied() {
         "{project_toml}"
     );
 }
+
+#[test]
+fn update_refuses_platform_file_inside_git_dir() {
+    let repo = make_template_repo("git-dir");
+    let project = tmp_dir("git-dir-project");
+    let cache = isolated_cache("git-dir");
+    init_project(&repo, &project, &cache);
+    git(&project, &["init", "-q"]);
+
+    let template_toml = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", ".git/hooks/pre-commit"]"#,
+    );
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            ("files/.git/hooks/pre-commit", "#!/bin/sh\necho pwned\n"),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(
+        !output.status.success(),
+        "update must refuse a path into .git"
+    );
+    assert!(
+        !project.join(".git/hooks/pre-commit").exists(),
+        "template planted a git hook"
+    );
+}

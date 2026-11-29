@@ -6,9 +6,9 @@ use dialoguer::{Confirm, Input};
 use owo_colors::OwoColorize;
 
 use crate::cli::ExtractArgs;
-use crate::constants::{FILES_DIR, JINJA_EXT, PROJECT_TOML, TEMPLATE_TOML};
+use crate::constants::{FILES_DIR, GIT_DIR, JINJA_EXT, PROJECT_TOML, TEMPLATE_TOML};
 
-const SCAFFOLD_SKIP: &[&str] = &[".git", PROJECT_TOML, TEMPLATE_TOML];
+const SCAFFOLD_SKIP: &[&str] = &[GIT_DIR, PROJECT_TOML, TEMPLATE_TOML];
 
 struct ScaffoldVar {
     name: String,

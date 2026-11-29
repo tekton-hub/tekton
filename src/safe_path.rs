@@ -9,6 +9,8 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+use crate::constants::GIT_DIR;
+
 /// Accepts a path only if it is made of plain names, so joining it onto a
 /// root stays inside. Harmless `.` components are dropped; `..`, root and
 /// prefix components are rejected, as is a path that is empty once normalized.
@@ -16,6 +18,15 @@ pub fn relative(path: &Path) -> Result<PathBuf> {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {
+            // Writing into a repository's .git (e.g. .git/hooks/pre-commit) would run
+            // template code on the next commit, bypassing --no-hooks. Compared
+            // case-insensitively because .GIT is .git on macOS and Windows.
+            Component::Normal(name) if name.eq_ignore_ascii_case(GIT_DIR) => {
+                bail!(
+                    "unsafe path '{}': templates must not write into {GIT_DIR}",
+                    path.display()
+                )
+            }
             Component::Normal(name) => normalized.push(name),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
@@ -84,6 +95,23 @@ mod tests {
                 "accepted unsafe path: {unsafe_path:?}"
             );
         }
+    }
+
+    #[test]
+    fn rejects_paths_into_git_dir() {
+        for git_path in [
+            ".git/hooks/pre-commit",
+            ".GIT/config",
+            "sub/.git/hooks/x",
+            "./.git",
+        ] {
+            assert!(
+                relative(Path::new(git_path)).is_err(),
+                "accepted path into .git: {git_path:?}"
+            );
+        }
+        assert!(relative(Path::new(".github/workflows/ci.yml")).is_ok());
+        assert!(relative(Path::new(".gitignore")).is_ok());
     }
 
     #[test]

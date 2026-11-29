@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 - Refuse template paths that leave the project: `..` or absolute `platform_files` entries, dynamic paths rendered from variables, and template names
+- Refuse template paths into `.git`, which could plant git hooks that run on the next commit
 - Refuse to read or write through symlinks, which could copy host files into the project or write outside it
 - Send registry credentials only over https
 
