@@ -8,8 +8,8 @@ use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, TemplateMeta, cache, source};
-use crate::update::{PlanInputs, UpdatePlan, build_plan, versions_between};
+use crate::template::{GitSource, TemplateMeta, cache, source, versions};
+use crate::update::{PlanInputs, UpdatePlan, build_plan};
 
 pub fn run() -> Result<i32> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -24,10 +24,10 @@ pub fn run() -> Result<i32> {
     let template_name = &project_config.tekton.template;
     let versions = source::available_versions(&source_url)?;
 
-    let latest = match versions.iter().last() {
+    let latest = match versions::latest_stable(&versions) {
         Some(v) => v.clone(),
         None => {
-            output::warning("no versions found");
+            output::warning("no stable versions found");
             return Ok(2);
         }
     };
@@ -37,7 +37,7 @@ pub fn run() -> Result<i32> {
         return Ok(0);
     }
 
-    let steps = versions_between(&source_url, &current, &latest)?;
+    let steps = versions::update_steps(&versions, &current, &latest);
 
     // The current version is the 3-way base; it may be missing from a cold cache.
     source::fetch_version(&source_url, template_name, &current)?;

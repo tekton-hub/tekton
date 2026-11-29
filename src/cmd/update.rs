@@ -11,9 +11,9 @@ use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::template::{GitSource, TemplateMeta, cache, source};
+use crate::template::{GitSource, TemplateMeta, cache, source, versions};
 use crate::update::plan::UpdateStep;
-use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
+use crate::update::{PlanInputs, apply_files, build_plan, build_step};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -53,10 +53,8 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
             .with_context(|| format!("version {v} not found for template '{template_name}'"))?
             .clone()
     } else {
-        versions
-            .iter()
-            .last()
-            .with_context(|| format!("no versions found for template '{template_name}'"))?
+        versions::latest_stable(&versions)
+            .with_context(|| format!("no stable versions found for template '{template_name}'"))?
             .clone()
     };
 
@@ -65,7 +63,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         return Ok(());
     }
 
-    let steps = versions_between(&source_url, &current, &latest)?;
+    let steps = versions::update_steps(&versions, &current, &latest);
 
     // The current version is the 3-way base; it may be missing from a cold cache.
     source::fetch_version(&source_url, template_name, &current)?;

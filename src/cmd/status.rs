@@ -5,7 +5,7 @@ use owo_colors::OwoColorize;
 use semver::Version;
 
 use crate::project;
-use crate::template::{GitSource, source};
+use crate::template::{GitSource, source, versions};
 
 pub fn run() -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -30,7 +30,7 @@ pub fn run() -> Result<()> {
 
     let latest = GitSource::parse(&tekton.source)
         .and_then(|git| source::available_versions(&git).ok())
-        .and_then(|v| v.into_iter().last());
+        .and_then(|all| versions::latest_stable(&all).cloned());
 
     match latest {
         Some(ref latest) if latest > &current => {

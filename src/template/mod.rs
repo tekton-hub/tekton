@@ -3,6 +3,7 @@ pub mod copy;
 pub mod render;
 pub mod source;
 pub mod types;
+pub mod versions;
 
 #[cfg(test)]
 mod render_test;

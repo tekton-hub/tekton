@@ -766,3 +766,38 @@ fn fork_with_same_name_and_version_does_not_reuse_upstream_cache() {
         "fork got upstream's cached files: {makefile}"
     );
 }
+
+#[test]
+fn prerelease_is_not_picked_as_latest() {
+    let repo = make_template_repo("prerelease");
+    let project = tmp_dir("prerelease-project");
+    let cache = isolated_cache("prerelease");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    release(
+        &repo,
+        "1.2.0-rc.1",
+        &[("files/Makefile", "build:\n\tgo build -rc ./...")],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "update must stop at the latest stable version: {project_toml}"
+    );
+
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks", "--version", "1.2.0-rc.1"],
+        &project,
+        &cache,
+    );
+    assert_success(&output, "tekton update --version 1.2.0-rc.1");
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-rc"),
+        "explicit prerelease not applied: {makefile}"
+    );
+}

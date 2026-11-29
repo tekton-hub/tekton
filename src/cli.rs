@@ -65,7 +65,7 @@ pub struct InitArgs {
     /// Use a git source URL directly, bypassing the registry
     #[arg(long)]
     pub source: Option<String>,
-    /// Initialize into a non-empty directory (existing files may be overwritten)
+    /// Initialize into a non-empty directory (platform files are overwritten, other files kept)
     #[arg(long)]
     pub force: bool,
     /// Use a specific template version instead of the latest

@@ -6,7 +6,8 @@ All notable changes to this project will be documented in this file.
 ## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.0.1...HEAD) - XXXX-XX-XX
 
 ### Changes
-_Changes of existing functionality_
+- `init --force` overwrites only platform files in a non-empty directory and keeps the user's other files, as documented
+- Prerelease tags (`2.0.0-rc.1`) are no longer picked as the latest version or applied as intermediate update steps; request them with `--version`
 
 ### New Features
 

@@ -34,6 +34,7 @@ pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
     let latest = entries
         .iter()
         .filter_map(|e| Version::parse(&e.version).ok())
+        .filter(|v| v.pre.is_empty())
         .max()
         .map(|v| v.to_string());
 

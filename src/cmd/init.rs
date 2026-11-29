@@ -61,7 +61,13 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     let vars =
         prompt::collect_variables(&meta.variables, &overrides, std::io::stdin().is_terminal())?;
 
-    render::render_dir(&final_dir, directory, &vars, &meta.template_mode)?;
+    render::render_dir(
+        &final_dir,
+        directory,
+        &vars,
+        &meta.template_mode,
+        &meta.platform_files,
+    )?;
 
     let project_config = project::ProjectConfig {
         tekton: project::TektonSection {
@@ -152,10 +158,9 @@ fn resolve_version(source: &GitSource, requested: Option<&str>) -> Result<Versio
             .find(|ver| ver == &parsed)
             .with_context(|| format!("version {v} not found"))
     } else {
-        versions
-            .into_iter()
-            .last()
-            .context("no versions found for template")
+        template::versions::latest_stable(&versions)
+            .cloned()
+            .context("no stable versions found for template")
     }
 }
 

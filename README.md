@@ -121,7 +121,7 @@ tekton init --source https://github.com/tekton-hub/go-service --force ./existing
 | `--source URL` | Use a git URL or local path directly, bypassing the registry |
 | `--var KEY=VALUE` | Override a template variable (repeatable) |
 | `--version VERSION` | Use a specific version instead of the latest |
-| `--force` | Overwrite platform files if the directory is not empty |
+| `--force` | Initialize into a non-empty directory: platform files are overwritten, other existing files are kept |
 | `--no-hooks` | Skip pre- and post-init hooks |
 
 When `--source` is given and `TEMPLATE` is omitted, the name is read from the template's own `template.toml`.
@@ -462,6 +462,8 @@ git push origin 1.2.0
 ```
 
 Both `1.2.0` and `v1.2.0` are recognised. tekton fetches versions with `git ls-remote` (no clone needed) and displays them with `tekton versions`.
+
+Prerelease tags such as `2.0.0-rc.1` are never picked as the latest version and are skipped as intermediate update steps. Use them explicitly with `--version 2.0.0-rc.1`.
 
 ### Hooks
 
