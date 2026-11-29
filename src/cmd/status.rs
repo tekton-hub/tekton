@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
 use semver::Version;
 
+use crate::constants::LOCAL_VERSION;
 use crate::project;
 use crate::template::{GitSource, source, versions};
 
@@ -20,8 +21,8 @@ pub fn run() -> Result<()> {
     );
     println!("{:<10} {}", "Source:".dimmed(), tekton.source.dimmed());
 
-    if tekton.version == "local" {
-        println!("{:<10} {}", "Version:".dimmed(), "local".yellow());
+    if tekton.version == LOCAL_VERSION {
+        println!("{:<10} {}", "Version:".dimmed(), LOCAL_VERSION.yellow());
         return Ok(());
     }
 

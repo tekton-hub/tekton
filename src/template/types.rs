@@ -128,3 +128,49 @@ mod tests {
         assert_eq!(s.repo_url, "git@github.com:org/repo.git");
     }
 }
+
+/// `url` with any `user:password@` removed, for storing in project.toml
+/// (which is committed) and for messages. Non-URL forms such as
+/// `git@host:org/repo` carry no secret and are returned unchanged.
+pub fn without_credentials(url: &str) -> String {
+    let (prefix, rest) = match url.strip_prefix(GIT_SOURCE_PREFIX) {
+        Some(rest) => (GIT_SOURCE_PREFIX, rest),
+        None => ("", url),
+    };
+    match url::Url::parse(rest) {
+        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+            // Both setters only fail for URLs that cannot have credentials at all.
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            format!("{prefix}{parsed}")
+        }
+        _ => url.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::without_credentials;
+
+    #[test]
+    fn strips_user_and_password_and_keeps_the_rest() {
+        assert_eq!(
+            without_credentials("git+https://bot:ghp_secret@github.com/org/repo"),
+            "git+https://github.com/org/repo"
+        );
+        assert_eq!(
+            without_credentials("https://token@github.com/org/repo"),
+            "https://github.com/org/repo"
+        );
+    }
+
+    #[test]
+    fn leaves_urls_without_credentials_alone() {
+        for url in [
+            "git+https://github.com/org/repo",
+            "git@github.com:org/repo.git",
+        ] {
+            assert_eq!(without_credentials(url), url);
+        }
+    }
+}

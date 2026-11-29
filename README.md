@@ -173,6 +173,8 @@ Show a unified diff of what would change on the next update without modifying an
 tekton diff
 ```
 
+Exit codes: `0` — up to date, `1` — a newer version is available (the diff is printed), `2` — error. A project created from a local template has nothing to diff and exits `0`.
+
 ### `tekton status`
 
 Show the current template, version, source, and whether an update is available.

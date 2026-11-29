@@ -7,6 +7,7 @@ use semver::Version;
 use crate::auth;
 use crate::cli::InitArgs;
 use crate::config::Config;
+use crate::constants::LOCAL_VERSION;
 use crate::hooks;
 use crate::output;
 use crate::project;
@@ -22,8 +23,12 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     let directory = directory.as_path();
 
     let source_url = resolve_source(args, config)?;
-    let source =
-        Source::parse(&source_url).with_context(|| format!("invalid source: {source_url}"))?;
+    let source = Source::parse(&source_url).with_context(|| {
+        format!(
+            "invalid source: {}",
+            template::without_credentials(&source_url)
+        )
+    })?;
 
     let (final_dir, meta, template_name, version) = match source {
         Source::Local(ref path) => {
@@ -33,7 +38,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
             let meta = TemplateMeta::load(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
             safe_path::template_name(&name)?;
-            (path, meta, name, "local".to_string())
+            (path, meta, name, LOCAL_VERSION.to_string())
         }
         Source::Git(ref git_source) => {
             let version = resolve_version(git_source, args.version.as_deref())?;
@@ -69,11 +74,17 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
         &meta.platform_files,
     )?;
 
+    // project.toml is committed, so credentials embedded in the URL stay out of it;
+    // later fetches rely on git's own credential setup instead.
+    let stored_source = template::without_credentials(&source_url);
+    if stored_source != source_url {
+        output::warning("removed credentials from the source URL saved in project.toml");
+    }
     let project_config = project::ProjectConfig {
         tekton: project::TektonSection {
             template: template_name.clone(),
             version: version.clone(),
-            source: source_url.clone(),
+            source: stored_source.clone(),
         },
         vars: vars.clone(),
     };

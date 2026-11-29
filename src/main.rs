@@ -44,7 +44,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Extract(args) => cmd::extract::run(&args),
         Commands::Status => cmd::status::run(),
         Commands::Diff => {
-            let code = cmd::diff::run()?;
+            // `diff` reports "updates available" as exit 1 (like `git diff --exit-code`),
+            // so its errors use 2 to stay distinguishable in CI.
+            let code = cmd::diff::run().unwrap_or_else(|e| {
+                eprintln!("{}: {e:#}", "error".red());
+                cmd::diff::EXIT_ERROR
+            });
             std::process::exit(code);
         }
         Commands::Config(_) => unreachable!(),

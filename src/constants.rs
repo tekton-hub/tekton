@@ -1,6 +1,8 @@
 // File names
 pub const TEMPLATE_TOML: &str = "template.toml";
 pub const GIT_DIR: &str = ".git";
+/// `version` recorded in project.toml for projects created from a local template.
+pub const LOCAL_VERSION: &str = "local";
 pub const PROJECT_TOML: &str = "project.toml";
 pub const MIGRATION_MD: &str = "migration.md";
 pub const CONFIG_TOML: &str = "config.toml";

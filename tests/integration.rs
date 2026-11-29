@@ -900,3 +900,40 @@ fn update_var_supplies_new_variable_without_default() {
         "{project_toml}"
     );
 }
+
+#[test]
+fn diff_exit_codes_separate_updates_from_errors() {
+    let repo = make_template_repo("diff-exit");
+    let project = tmp_dir("diff-exit-project");
+    let cache = isolated_cache("diff-exit");
+    init_project(&repo, &project, &cache);
+
+    let up_to_date = run_tekton(&["diff"], &project, &cache);
+    assert_eq!(up_to_date.status.code(), Some(0));
+
+    add_template_v110(&repo);
+    let update_available = run_tekton(&["diff"], &project, &cache);
+    assert_eq!(update_available.status.code(), Some(1));
+
+    let not_a_project = run_tekton(&["diff"], &tmp_dir("diff-exit-empty"), &cache);
+    assert_eq!(not_a_project.status.code(), Some(2));
+}
+
+#[test]
+fn dry_run_is_allowed_on_dirty_tree() {
+    let repo = make_template_repo("dry-run-dirty");
+    let project = tmp_dir("dry-run-dirty-project");
+    let cache = isolated_cache("dry-run-dirty");
+    init_project(&repo, &project, &cache);
+    git(&project, &["init", "-q"]);
+    add_template_v110(&repo);
+
+    let dry_run = run_tekton(&["update", "--dry-run", "--yes"], &project, &cache);
+    assert_success(&dry_run, "update --dry-run on a dirty tree");
+
+    let real = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert!(
+        !real.status.success(),
+        "a real update must still refuse a dirty tree"
+    );
+}

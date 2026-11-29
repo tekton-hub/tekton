@@ -6,6 +6,7 @@ use semver::Version;
 
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
+use crate::constants::LOCAL_VERSION;
 use crate::diff::FileStatus;
 use crate::hooks;
 use crate::output;
@@ -19,9 +20,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
     let project_config = project::load(&project_dir)?;
 
-    check_dirty_repo(&project_dir, &config.on_dirty_repo)?;
-
-    if project_config.tekton.version == "local" {
+    if project_config.tekton.version == LOCAL_VERSION {
         output::warning(
             "this project was initialized from a local template — update is not available",
         );
@@ -94,6 +93,9 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         crate::cmd::diff::print_plan(&plan, true);
         return Ok(());
     }
+
+    // Only a real update writes files, so a dry run is allowed on a dirty tree.
+    check_dirty_repo(&project_dir, &config.on_dirty_repo)?;
 
     if !args.yes {
         if !interactive {

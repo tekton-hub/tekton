@@ -74,7 +74,7 @@ fn copy_symlink(src: &Path, _dst: &Path) -> Result<()> {
 
 /// Stable short key for a repository URL. FNV-1a rather than the std hasher,
 /// whose output may change between Rust releases and would orphan the cache.
-fn source_key(repo_url: &str) -> String {
+pub fn source_key(repo_url: &str) -> String {
     const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
     let hash = repo_url.bytes().fold(FNV_OFFSET, |hash, byte| {

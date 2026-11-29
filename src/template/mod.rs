@@ -8,4 +8,4 @@ pub mod versions;
 #[cfg(test)]
 mod render_test;
 
-pub use types::{GitSource, Source, TemplateMeta, TemplateMode, Variable};
+pub use types::{GitSource, Source, TemplateMeta, TemplateMode, Variable, without_credentials};

@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use owo_colors::OwoColorize;
 use semver::Version;
 
+use crate::constants::LOCAL_VERSION;
 use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
@@ -11,9 +12,21 @@ use crate::prompt;
 use crate::template::{GitSource, TemplateMeta, cache, source, versions};
 use crate::update::{PlanInputs, UpdatePlan, build_plan};
 
+/// Exit codes of `tekton diff`.
+pub const EXIT_UP_TO_DATE: i32 = 0;
+pub const EXIT_UPDATE_AVAILABLE: i32 = 1;
+pub const EXIT_ERROR: i32 = 2;
+
 pub fn run() -> Result<i32> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
     let project_config = project::load(&project_dir)?;
+
+    if project_config.tekton.version == LOCAL_VERSION {
+        output::warning(
+            "this project was initialized from a local template — there is nothing to diff against",
+        );
+        return Ok(EXIT_UP_TO_DATE);
+    }
 
     let source_url = GitSource::parse(&project_config.tekton.source)
         .with_context(|| format!("invalid source: {}", project_config.tekton.source))?;
@@ -28,13 +41,13 @@ pub fn run() -> Result<i32> {
         Some(v) => v.clone(),
         None => {
             output::warning("no stable versions found");
-            return Ok(2);
+            return Ok(EXIT_ERROR);
         }
     };
 
     if current >= latest {
         output::success("already up to date");
-        return Ok(0);
+        return Ok(EXIT_UP_TO_DATE);
     }
 
     let steps = versions::update_steps(&versions, &current, &latest);
@@ -63,7 +76,7 @@ pub fn run() -> Result<i32> {
 
     print_plan(&plan, true);
 
-    Ok(1)
+    Ok(EXIT_UPDATE_AVAILABLE)
 }
 
 pub fn print_plan(plan: &UpdatePlan, show_diff: bool) {

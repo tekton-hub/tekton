@@ -56,6 +56,9 @@ fn resolve_exec(exec: &str, template_dir: &Path, project_dir: &Path) -> String {
         .iter()
         .map(|dir| dir.join(exec))
         .find(|candidate| candidate.is_file())
+        // Absolute, because the hook runs with the project as its working
+        // directory and a relative path would be resolved against that.
+        .and_then(|path| path.canonicalize().ok())
         .map_or_else(
             || exec.to_string(),
             |path| path.to_string_lossy().to_string(),
