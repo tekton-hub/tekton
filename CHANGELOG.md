@@ -3,7 +3,28 @@
 All notable changes to this project will be documented in this file.
 
 
-## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.0.1...HEAD) - XXXX-XX-XX
+## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.1.0...HEAD) - XXXX-XX-XX
+
+### Changes
+_Changes of existing functionality_
+
+### New Features
+
+### Bugfixes
+_For any bug fixes_
+
+### Security
+_Security vulnerabilities improvements_
+
+### Build/Testing/Packaging
+_All changes related to github actions, packages_
+
+### Other
+_Other cases_
+
+---
+
+## [v1.1.0](https://github.com/tekton-hub/tekton/releases/tag/v1.1.0) - 2026-11-29
 
 ### Changes
 - `tekton diff` exits `2` on errors, so CI can tell them apart from `1` (update available)
@@ -32,9 +53,6 @@ All notable changes to this project will be documented in this file.
 
 ### Build/Testing/Packaging
 - Bump `actions/checkout` to v5 (Node 24)
-
-### Other
-_Other cases_
 
 ---
 
