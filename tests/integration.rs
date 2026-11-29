@@ -937,3 +937,44 @@ fn dry_run_is_allowed_on_dirty_tree() {
         "a real update must still refuse a dirty tree"
     );
 }
+
+#[test]
+fn update_var_changing_existing_value_is_not_a_conflict() {
+    let repo = tmp_dir("repo-var-change");
+    git(&repo, &["init"]);
+    git(&repo, &["checkout", "-b", "main"]);
+    release(
+        &repo,
+        "1.0.0",
+        &[
+            ("template.toml", BASE_TEMPLATE_TOML),
+            ("files/Makefile.j2", "svc={{ service_name }}"),
+        ],
+    );
+    let project = tmp_dir("var-change-project");
+    let cache = isolated_cache("var-change");
+    init_project(&repo, &project, &cache);
+    release(
+        &repo,
+        "1.1.0",
+        &[("files/Makefile.j2", "svc={{ service_name }} v2")],
+    );
+
+    let output = run_tekton(
+        &[
+            "update",
+            "--yes",
+            "--no-hooks",
+            "--var",
+            "service_name=billing",
+        ],
+        &project,
+        &cache,
+    );
+
+    assert_success(&output, "update --var on an existing variable");
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        "svc=billing v2"
+    );
+}

@@ -26,11 +26,13 @@ pub struct FileDiff {
     pub local_content: Option<Vec<u8>>,
 }
 
-/// One cached template version and the rendering mode its `template.toml` declares.
+/// One cached template version, rendered the way it was (or will be) applied.
 #[derive(Clone, Copy)]
 pub struct TemplateVersion<'a> {
     pub dir: &'a Path,
     pub mode: &'a TemplateMode,
+    /// Variables this version is rendered with.
+    pub vars: &'a HashMap<String, String>,
 }
 
 pub fn compute(
@@ -38,15 +40,14 @@ pub fn compute(
     new: TemplateVersion,
     project_dir: &Path,
     platform_files: &[String],
-    vars: &HashMap<String, String>,
 ) -> Result<Vec<FileDiff>> {
     let mut diffs = Vec::new();
 
     for file in platform_files {
         let relative = safe_path::relative(Path::new(file))?;
 
-        let old_content = materialize(old, &relative, vars)?;
-        let new_content = materialize(new, &relative, vars)?;
+        let old_content = materialize(old, &relative)?;
+        let new_content = materialize(new, &relative)?;
         let local_content = read_if_exists(&project_dir.join(&relative))?;
 
         // A local file already equal to the new content needs nothing, e.g. after
@@ -72,16 +73,14 @@ pub fn compute(
 
 /// The bytes `init` would write for `relative`, or `None` if the template
 /// version does not ship that file.
-fn materialize(
-    version: TemplateVersion,
-    relative: &Path,
-    vars: &HashMap<String, String>,
-) -> Result<Option<Vec<u8>>> {
+fn materialize(version: TemplateVersion, relative: &Path) -> Result<Option<Vec<u8>>> {
     let Some(src_file) = find_template_file(version.dir, relative)? else {
         return Ok(None);
     };
     if is_rendered(&src_file, version.mode) {
-        return Ok(Some(render_file_content(&src_file, vars)?.into_bytes()));
+        return Ok(Some(
+            render_file_content(&src_file, version.vars)?.into_bytes(),
+        ));
     }
     let bytes = std::fs::read(&src_file)
         .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
@@ -167,18 +166,20 @@ mod tests {
         write(&project, "ci.yml", local);
 
         let mode = TemplateMode::Extension;
+        let no_vars = HashMap::new();
         let mut diffs = compute(
             TemplateVersion {
                 dir: &old_dir,
                 mode: &mode,
+                vars: &no_vars,
             },
             TemplateVersion {
                 dir: &new_dir,
                 mode: &mode,
+                vars: &no_vars,
             },
             &project,
             &["ci.yml".to_string()],
-            &HashMap::new(),
         )
         .unwrap();
         diffs.remove(0)
@@ -217,18 +218,20 @@ mod tests {
         // init of the old version (mode = extension) copied the file verbatim.
         write(&project, "ci.yml", workflow);
 
+        let no_vars = HashMap::new();
         let diffs = compute(
             TemplateVersion {
                 dir: &old_dir,
                 mode: &TemplateMode::Extension,
+                vars: &no_vars,
             },
             TemplateVersion {
                 dir: &new_dir,
                 mode: &TemplateMode::All,
+                vars: &no_vars,
             },
             &project,
             &["ci.yml".to_string()],
-            &HashMap::new(),
         )
         .unwrap();
 
@@ -247,18 +250,20 @@ mod tests {
         write(&new_dir, "files/Makefile.j2", b"{% if %}");
 
         let mode = TemplateMode::Extension;
+        let no_vars = HashMap::new();
         let result = compute(
             TemplateVersion {
                 dir: &old_dir,
                 mode: &mode,
+                vars: &no_vars,
             },
             TemplateVersion {
                 dir: &new_dir,
                 mode: &mode,
+                vars: &no_vars,
             },
             &root.join("project"),
             &["Makefile".to_string()],
-            &HashMap::new(),
         );
 
         assert!(result.is_err(), "a broken template must not be written raw");

@@ -37,8 +37,8 @@ pub fn run() -> Result<i32> {
     let template_name = &project_config.tekton.template;
     let versions = source::available_versions(&source_url)?;
 
-    let latest = match versions::latest_stable(&versions) {
-        Some(v) => v.clone(),
+    let latest = match versions::default_target(&versions, &current) {
+        Some(v) => v,
         None => {
             output::warning("no stable versions found");
             return Ok(EXIT_ERROR);
@@ -70,6 +70,8 @@ pub fn run() -> Result<i32> {
         template_name,
         project_dir: &project_dir,
         source: &source_url,
+        start_version: &current,
+        start_vars: &project_config.vars,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;

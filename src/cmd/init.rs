@@ -63,6 +63,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     }
 
     let overrides = args.vars_map();
+    prompt::warn_undeclared(&meta.variables, overrides.keys());
     let vars =
         prompt::collect_variables(&meta.variables, &overrides, std::io::stdin().is_terminal())?;
 

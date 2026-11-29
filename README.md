@@ -312,7 +312,9 @@ Registry data is cached in `~/.cache/tekton/`. Data is always refreshed on each 
 
 tekton uses git for all template fetching, so any credentials already configured for git work automatically — SSH keys, git credential store, macOS Keychain, and so on.
 
-For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`; set `TEKTON_TOKEN_HOST` to send it only to that registry host. Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
+Credentials embedded in a template source URL (`https://user:token@host/repo`) are used for that `init` only and are not saved to `project.toml`, which is meant to be committed. Later `tekton update` and `tekton diff` runs, including in CI, need git to find the credentials itself, e.g. through a credential helper or an SSH key. SSH user names (`ssh://git@host/repo`) are kept.
+
+For private registry URLs (fetched over HTTPS), tekton reads credentials from the standard `~/.netrc` file. A custom path can be set with `netrc_path` in the config or the `TEKTON_NETRC` environment variable. A Bearer token can also be supplied via `TEKTON_TOKEN`; set `TEKTON_TOKEN_HOST` to send it only to that registry host (case-insensitive; a port is ignored). Credentials are only ever sent over `https`; a plain `http` registry is fetched anonymously, with a warning if credentials were configured.
 
 ## Authoring Templates
 

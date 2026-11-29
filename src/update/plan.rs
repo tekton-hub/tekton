@@ -28,6 +28,12 @@ pub struct PlanInputs<'a> {
     pub template_name: &'a str,
     pub project_dir: &'a Path,
     pub source: &'a GitSource,
+    /// Version the project is at when the update starts.
+    pub start_version: &'a Version,
+    /// Variables the project was rendered with at `start_version`.
+    pub start_vars: &'a HashMap<String, String>,
+    /// Variables every applied version is rendered with (`start_vars` plus
+    /// new variables and `--var` overrides).
     pub vars: &'a HashMap<String, String>,
 }
 
@@ -73,20 +79,29 @@ pub fn build_step(
     );
     // Each side is rendered with its own version's rules, and ownership comes
     // from the version being applied: a file it no longer lists is left alone.
+    // The base must be rendered as it was applied: with the stored variables
+    // for the starting version, and with the current ones for any version this
+    // update applied itself. Otherwise a `--var` change looks like a local edit.
+    let base_vars = if previous_version == inputs.start_version {
+        inputs.start_vars
+    } else {
+        inputs.vars
+    };
     let old_meta = TemplateMeta::load(&old_dir)?;
     let new_meta = TemplateMeta::load(&new_dir)?;
     let file_diffs = compute(
         TemplateVersion {
             dir: &old_dir,
             mode: &old_meta.template_mode,
+            vars: base_vars,
         },
         TemplateVersion {
             dir: &new_dir,
             mode: &new_meta.template_mode,
+            vars: inputs.vars,
         },
         inputs.project_dir,
         &new_meta.platform_files,
-        inputs.vars,
     )?;
 
     Ok(UpdateStep {

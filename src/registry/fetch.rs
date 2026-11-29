@@ -75,7 +75,15 @@ fn is_https(raw: &str) -> bool {
 fn token_for<'a>(url: &str, auth_env: &'a auth::AuthEnv) -> Option<&'a str> {
     let token = auth_env.token.as_deref()?;
     match &auth_env.token_host {
-        Some(host) => (hostname_from_url(url).as_deref() == Some(host.as_str())).then_some(token),
+        Some(host) => {
+            // URL hosts are lowercase and carry no port; accept either in the setting.
+            let wanted = host
+                .split(':')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            (hostname_from_url(url).as_deref() == Some(wanted.as_str())).then_some(token)
+        }
         None => Some(token),
     }
 }
@@ -126,5 +134,10 @@ mod tests {
             Some("secret")
         );
         assert_eq!(token_for("https://public.example/r.toml", &env), None);
+        let with_case_and_port = auth_env(Some("Registry.Corp:8443"));
+        assert_eq!(
+            token_for("https://registry.corp:8443/r.toml", &with_case_and_port),
+            Some("secret")
+        );
     }
 }

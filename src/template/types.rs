@@ -129,8 +129,10 @@ mod tests {
     }
 }
 
-/// `url` with any `user:password@` removed, for storing in project.toml
-/// (which is committed) and for messages. Non-URL forms such as
+/// `url` without embedded secrets, for storing in project.toml (which is
+/// committed) and for messages. Passwords are always removed; a user name is
+/// removed only for http(s), where it is usually a token, and kept for ssh,
+/// where it names the account (`ssh://git@host/repo`). Non-URL forms such as
 /// `git@host:org/repo` carry no secret and are returned unchanged.
 pub fn without_credentials(url: &str) -> String {
     let (prefix, rest) = match url.strip_prefix(GIT_SOURCE_PREFIX) {
@@ -138,10 +140,17 @@ pub fn without_credentials(url: &str) -> String {
         None => ("", url),
     };
     match url::Url::parse(rest) {
-        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+        Ok(mut parsed) => {
+            let is_http = matches!(parsed.scheme(), "http" | "https");
+            let has_user_secret = is_http && !parsed.username().is_empty();
+            if parsed.password().is_none() && !has_user_secret {
+                return url.to_string();
+            }
             // Both setters only fail for URLs that cannot have credentials at all.
-            let _ = parsed.set_username("");
             let _ = parsed.set_password(None);
+            if is_http {
+                let _ = parsed.set_username("");
+            }
             format!("{prefix}{parsed}")
         }
         _ => url.to_string(),
@@ -165,10 +174,19 @@ mod credential_tests {
     }
 
     #[test]
+    fn keeps_ssh_user_but_drops_its_password() {
+        assert_eq!(
+            without_credentials("ssh://git:secret@github.com/org/repo.git"),
+            "ssh://git@github.com/org/repo.git"
+        );
+    }
+
+    #[test]
     fn leaves_urls_without_credentials_alone() {
         for url in [
             "git+https://github.com/org/repo",
             "git@github.com:org/repo.git",
+            "git+ssh://git@github.com/org/repo.git",
         ] {
             assert_eq!(without_credentials(url), url);
         }

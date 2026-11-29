@@ -52,9 +52,8 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
             .with_context(|| format!("version {v} not found for template '{template_name}'"))?
             .clone()
     } else {
-        versions::latest_stable(&versions)
+        versions::default_target(&versions, &current)
             .with_context(|| format!("no stable versions found for template '{template_name}'"))?
-            .clone()
     };
 
     if current >= latest {
@@ -78,6 +77,7 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
 
     // Collected before planning so the preview renders new variables too.
     // `--var` wins over the values saved in project.toml.
+    prompt::warn_undeclared(&meta.variables, args.vars.iter().map(|(key, _)| key));
     let mut overrides = project_config.vars.clone();
     overrides.extend(args.vars.iter().cloned());
     let vars = prompt::collect_variables(&meta.variables, &overrides, interactive)?;
@@ -85,6 +85,8 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         template_name,
         project_dir: &project_dir,
         source: &source_url,
+        start_version: &current,
+        start_vars: &project_config.vars,
         vars: &vars,
     };
     let plan = build_plan(&inputs, &current, &latest, &steps)?;

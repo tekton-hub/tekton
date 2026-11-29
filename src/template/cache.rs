@@ -6,10 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use semver::Version;
 
-use super::GitSource;
+use super::{GitSource, without_credentials};
 use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 
 /// The cache directory holding `version` of the template `name` from `source`.
@@ -34,12 +34,34 @@ pub fn move_into_cache(fetched: &Path, target: &Path) -> Result<()> {
         return Ok(());
     }
 
-    let copied = copy_tree(fetched, target);
+    // Copy next to the target and rename into place: that rename stays on one
+    // filesystem and is atomic, so an interrupted copy never leaves a
+    // half-filled version that later runs would trust as complete.
+    let staging = staging_dir(target);
+    let copied = copy_tree(fetched, &staging);
     std::fs::remove_dir_all(fetched).ok();
-    if copied.is_err() {
-        std::fs::remove_dir_all(target).ok();
+    if let Err(e) = copied {
+        std::fs::remove_dir_all(&staging).ok();
+        return Err(e)
+            .with_context(|| format!("failed to move template to cache: {}", target.display()));
     }
-    copied.with_context(|| format!("failed to move template to cache: {}", target.display()))
+    if std::fs::rename(&staging, target).is_err() {
+        std::fs::remove_dir_all(&staging).ok();
+        if !target.exists() {
+            bail!("failed to move template to cache: {}", target.display());
+        }
+    }
+    Ok(())
+}
+
+/// A hidden sibling of `target` unique to this process and moment.
+fn staging_dir(target: &Path) -> PathBuf {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .subsec_nanos();
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    target.with_file_name(format!(".{name}.partial-{}-{nonce}", std::process::id()))
 }
 
 /// Copies a directory tree, recreating symlinks as symlinks rather than
@@ -69,17 +91,21 @@ fn copy_symlink(src: &Path, dst: &Path) -> Result<()> {
 
 #[cfg(not(unix))]
 fn copy_symlink(src: &Path, _dst: &Path) -> Result<()> {
-    anyhow::bail!("symlinks are not supported in templates: {}", src.display())
+    bail!("symlinks are not supported in templates: {}", src.display())
 }
 
 /// Stable short key for a repository URL. FNV-1a rather than the std hasher,
 /// whose output may change between Rust releases and would orphan the cache.
+/// Credentials are ignored, so `init` with a tokenized URL and a later
+/// `update` with the stored, stripped URL share one cache entry.
 pub fn source_key(repo_url: &str) -> String {
     const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-    let hash = repo_url.bytes().fold(FNV_OFFSET, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
-    });
+    let hash = without_credentials(repo_url)
+        .bytes()
+        .fold(FNV_OFFSET, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+        });
     format!("{hash:016x}")
 }
 
