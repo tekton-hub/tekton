@@ -325,7 +325,6 @@ fn update_with_cold_cache_applies_changes() {
 }
 
 #[test]
-#[ignore = "B5/B8: multi-step update flags untouched files as locally modified and prompts without a TTY"]
 fn multi_step_update_without_tty_applies_all_versions() {
     let repo = make_template_repo("multi-step");
     let project = tmp_dir("multi-step-project");
@@ -464,5 +463,70 @@ fn update_renders_variable_added_in_new_version() {
     assert!(
         makefile.contains("PORT=8080"),
         "new variable not rendered: {makefile}"
+    );
+}
+
+/// Updates 1.0.0 → 1.2.0 where 1.2.0 ships a failing hook in `hook_file`.
+/// Returns the recorded version and the resulting Makefile.
+fn update_with_failing_hook_in_last_step(name: &str, hook_file: &str) -> (String, String) {
+    let repo = make_template_repo(name);
+    let project = tmp_dir(&format!("{name}-project"));
+    let cache = isolated_cache(name);
+    init_project(&repo, &project, &cache);
+    release(
+        &repo,
+        "1.1.0",
+        &[("files/Makefile", "build:\n\tgo build -v ./...")],
+    );
+    release(
+        &repo,
+        "1.2.0",
+        &[
+            ("files/Makefile", "build:\n\tgo build -v -race ./..."),
+            (hook_file, "[[hooks]]\nname = \"fail\"\nexec = \"false\"\n"),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes"], &project, &cache);
+    assert!(
+        !output.status.success(),
+        "update must fail when a hook fails"
+    );
+
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    let version = project_toml
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .expect("version missing from project.toml")
+        .trim_matches('"')
+        .to_string();
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    (version, makefile)
+}
+
+#[test]
+fn failed_pre_update_hook_leaves_previous_step_recorded() {
+    let (version, makefile) =
+        update_with_failing_hook_in_last_step("failed-pre-hook", "pre-update-hooks.toml");
+
+    assert_eq!(version, "1.1.0");
+    assert!(
+        makefile.contains("-v") && !makefile.contains("-race"),
+        "Makefile must stay at 1.1.0: {makefile}"
+    );
+}
+
+#[test]
+fn failed_post_update_hook_records_applied_step() {
+    let (version, makefile) =
+        update_with_failing_hook_in_last_step("failed-post-hook", "post-update-hooks.toml");
+
+    assert_eq!(
+        version, "1.2.0",
+        "files of 1.2.0 were written, so it must be recorded"
+    );
+    assert!(
+        makefile.contains("-race"),
+        "Makefile must be at 1.2.0: {makefile}"
     );
 }

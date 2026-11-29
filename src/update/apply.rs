@@ -1,28 +1,17 @@
-use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
 use crate::diff::FileStatus;
-use crate::hooks;
 use crate::output;
 use crate::prompt;
 use crate::safe_path;
 
 use super::plan::UpdateStep;
 
-pub fn apply_step(
-    step: &UpdateStep,
-    template_dir: &Path,
-    project_dir: &Path,
-    vars: &HashMap<String, String>,
-    hooks_enabled: bool,
-) -> Result<()> {
-    if hooks_enabled {
-        let pre_hooks = hooks::pre_update(template_dir)?;
-        hooks::run_all(&pre_hooks, project_dir, vars)?;
-    }
-
+/// Writes the step's platform file changes into the project, asking about
+/// files the user modified locally.
+pub fn apply_files(step: &UpdateStep, project_dir: &Path) -> Result<()> {
     for diff in &step.file_diffs {
         match diff.status {
             FileStatus::Updated => {
@@ -39,14 +28,6 @@ pub fn apply_step(
             FileStatus::Unchanged => {}
         }
     }
-
-    output::show_migration(template_dir);
-
-    if hooks_enabled {
-        let post_hooks = hooks::post_update(template_dir)?;
-        hooks::run_all(&post_hooks, project_dir, vars)?;
-    }
-
     Ok(())
 }
 

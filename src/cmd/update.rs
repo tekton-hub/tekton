@@ -7,11 +7,12 @@ use semver::Version;
 use crate::cli::UpdateArgs;
 use crate::config::{Config, DirtyRepoBehavior};
 use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, TEMPLATE_TOML, xdg_cache_dir};
+use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
 use crate::template::{GitSource, source};
-use crate::update::{apply_step, build_plan, versions_between};
+use crate::update::{PlanInputs, apply_files, build_plan, build_step, versions_between};
 
 pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -74,16 +75,16 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
     let cache_root = template_cache_root();
     let meta = load_meta_for_version(&cache_root, template_name, &latest)?;
 
-    let plan = build_plan(
+    // Collected before planning so the preview renders new variables too.
+    let vars = prompt::collect_variables(&meta.variables, &project_config.vars)?;
+    let inputs = PlanInputs {
         template_name,
-        &current,
-        &latest,
-        &steps,
-        &project_dir,
-        &cache_root,
-        &meta.platform_files,
-        &project_config.vars,
-    )?;
+        project_dir: &project_dir,
+        template_cache_root: &cache_root,
+        platform_files: &meta.platform_files,
+        vars: &vars,
+    };
+    let plan = build_plan(&inputs, &current, &latest, &steps)?;
 
     if args.dry_run {
         crate::cmd::diff::print_plan(&plan, true);
@@ -94,24 +95,33 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         bail!("update cancelled");
     }
 
-    for step in &plan.steps {
-        let step_dir = cache_root
-            .join(template_name)
-            .join(step.version.to_string());
+    // Each step is re-planned against the files the previous step left behind,
+    // and recorded in project.toml as soon as it is applied, so an interrupted
+    // update leaves the project consistently at the last applied version.
+    let hooks_enabled = config.hooks_enabled && !args.no_hooks;
+    let mut previous = &current;
+    for version in &steps {
+        let step_dir = cache_root.join(template_name).join(version.to_string());
 
-        let new_vars = prompt::collect_variables(&meta.variables, &project_config.vars)?;
+        if hooks_enabled {
+            hooks::run_all(&hooks::pre_update(&step_dir)?, &project_dir, &vars).with_context(
+                || format!("pre-update hook for {version} failed; project left at {previous}"),
+            )?;
+        }
 
-        apply_step(
-            step,
-            &step_dir,
-            &project_dir,
-            &new_vars,
-            config.hooks_enabled && !args.no_hooks,
-        )?;
-        project::update_vars(&project_dir, &new_vars)?;
+        let step = build_step(&inputs, previous, version)?;
+        apply_files(&step, &project_dir)?;
+        project::update_vars(&project_dir, &vars)?;
+        project::update_version(&project_dir, &version.to_string())?;
+
+        output::show_migration(&step_dir);
+        if hooks_enabled {
+            hooks::run_all(&hooks::post_update(&step_dir)?, &project_dir, &vars).with_context(
+                || format!("post-update hook failed; {version} files are already applied"),
+            )?;
+        }
+        previous = version;
     }
-
-    project::update_version(&project_dir, &latest.to_string())?;
 
     output::success(&format!(
         "updated {} from {} to {}",

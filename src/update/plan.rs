@@ -22,50 +22,72 @@ pub struct UpdatePlan {
     pub steps: Vec<UpdateStep>,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Everything a step diff depends on besides the two versions it spans.
+pub struct PlanInputs<'a> {
+    pub template_name: &'a str,
+    pub project_dir: &'a Path,
+    pub template_cache_root: &'a Path,
+    pub platform_files: &'a [String],
+    pub vars: &'a HashMap<String, String>,
+}
+
+/// Plans every step up front against the project as it is now. Later steps
+/// assume earlier ones were accepted, so this is a preview only; applying must
+/// re-plan each step with [`build_step`] after the previous one is written.
 pub fn build(
-    template_name: &str,
+    inputs: &PlanInputs,
     from_version: &Version,
     to_version: &Version,
     versions: &[Version],
-    project_dir: &Path,
-    template_cache_root: &Path,
-    platform_files: &[String],
-    vars: &HashMap<String, String>,
 ) -> Result<UpdatePlan> {
     let mut steps = Vec::new();
-    let mut previous_version = from_version.clone();
+    let mut previous_version = from_version;
 
     for version in versions {
-        let old_dir = template_cache_root
-            .join(template_name)
-            .join(previous_version.to_string());
-        let new_dir = template_cache_root
-            .join(template_name)
-            .join(version.to_string());
-
-        ensure!(
-            old_dir.exists(),
-            "template {template_name} {previous_version} is missing from the cache: {}",
-            old_dir.display()
-        );
-        let file_diffs = compute(&old_dir, &new_dir, project_dir, platform_files, vars)?;
-
-        let has_migration = new_dir.join(MIGRATION_MD).exists();
-
-        steps.push(UpdateStep {
-            version: version.clone(),
-            file_diffs,
-            has_migration,
-        });
-
-        previous_version = version.clone();
+        steps.push(build_step(inputs, previous_version, version)?);
+        previous_version = version;
     }
 
     Ok(UpdatePlan {
-        template_name: template_name.to_string(),
+        template_name: inputs.template_name.to_string(),
         from_version: from_version.clone(),
         to_version: to_version.clone(),
         steps,
+    })
+}
+
+/// Diffs `previous_version` → `version` against the project's current files.
+pub fn build_step(
+    inputs: &PlanInputs,
+    previous_version: &Version,
+    version: &Version,
+) -> Result<UpdateStep> {
+    let version_dir = |v: &Version| {
+        inputs
+            .template_cache_root
+            .join(inputs.template_name)
+            .join(v.to_string())
+    };
+    let old_dir = version_dir(previous_version);
+    let new_dir = version_dir(version);
+
+    ensure!(
+        old_dir.exists(),
+        "template {} {previous_version} is missing from the cache: {}",
+        inputs.template_name,
+        old_dir.display()
+    );
+    let file_diffs = compute(
+        &old_dir,
+        &new_dir,
+        inputs.project_dir,
+        inputs.platform_files,
+        inputs.vars,
+    )?;
+
+    Ok(UpdateStep {
+        version: version.clone(),
+        has_migration: new_dir.join(MIGRATION_MD).exists(),
+        file_diffs,
     })
 }

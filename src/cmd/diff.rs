@@ -10,7 +10,7 @@ use crate::diff::{FileStatus, display};
 use crate::output;
 use crate::project;
 use crate::template::{GitSource, source};
-use crate::update::{UpdatePlan, build_plan, versions_between};
+use crate::update::{PlanInputs, UpdatePlan, build_plan, versions_between};
 
 pub fn run() -> Result<i32> {
     let project_dir = env::current_dir().context("failed to get current directory")?;
@@ -49,16 +49,14 @@ pub fn run() -> Result<i32> {
     let cache_root = template_cache_root();
     let meta = load_meta(&cache_root, template_name, &latest)?;
 
-    let plan = build_plan(
+    let inputs = PlanInputs {
         template_name,
-        &current,
-        &latest,
-        &steps,
-        &project_dir,
-        &cache_root,
-        &meta.platform_files,
-        &project_config.vars,
-    )?;
+        project_dir: &project_dir,
+        template_cache_root: &cache_root,
+        platform_files: &meta.platform_files,
+        vars: &project_config.vars,
+    };
+    let plan = build_plan(&inputs, &current, &latest, &steps)?;
 
     print_plan(&plan, true);
 
