@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 use crate::cli::ConfigCommands;
 use crate::config::load::config_path as get_config_path;
@@ -61,4 +61,3 @@ fn init() -> Result<()> {
     println!("created {}", path.display());
     Ok(())
 }
-

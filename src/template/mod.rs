@@ -6,4 +6,4 @@ pub mod types;
 #[cfg(test)]
 mod render_test;
 
-pub use types::{GitSource, Source, TemplateMeta, Variable};
+pub use types::{GitSource, Source, TemplateMeta, TemplateMode, Variable};

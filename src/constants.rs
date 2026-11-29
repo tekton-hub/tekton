@@ -1,5 +1,6 @@
 // File names
 pub const TEMPLATE_TOML: &str = "template.toml";
+pub const GIT_DIR: &str = ".git";
 pub const PROJECT_TOML: &str = "project.toml";
 pub const MIGRATION_MD: &str = "migration.md";
 pub const CONFIG_TOML: &str = "config.toml";
@@ -37,10 +38,10 @@ pub const GIT_SOURCE_PREFIX: &str = "git+";
 pub const MIGRATION_SEPARATOR_WIDTH: usize = 60;
 
 pub fn xdg_cache_dir() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("XDG_CACHE_HOME") {
-        if !dir.is_empty() {
-            return std::path::PathBuf::from(dir);
-        }
+    if let Ok(dir) = std::env::var("XDG_CACHE_HOME")
+        && !dir.is_empty()
+    {
+        return std::path::PathBuf::from(dir);
     }
     dirs::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))

@@ -6,14 +6,17 @@ use crate::auth;
 use crate::cli::VersionsArgs;
 use crate::config::Config;
 use crate::registry::{cache, fetch, merge, version_cache};
-use crate::template::{source::fetch_versions_with_dates, GitSource};
+use crate::template::{GitSource, source::fetch_versions_with_dates};
 
 pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
     let source_url = resolve_source(args, config)?;
     let git_source = GitSource::parse(&source_url)
         .with_context(|| format!("invalid source URL: {source_url}"))?;
 
-    let cache_name = args.template.clone().unwrap_or_else(|| "_versions_tmp".to_string());
+    let cache_name = args
+        .template
+        .clone()
+        .unwrap_or_else(|| "_versions_tmp".to_string());
 
     let entries = if args.cached {
         version_cache::load(&cache_name).unwrap_or_default()
@@ -28,7 +31,8 @@ pub fn run(args: &VersionsArgs, config: &Config) -> Result<()> {
         return Ok(());
     }
 
-    let latest = entries.iter()
+    let latest = entries
+        .iter()
         .filter_map(|e| Version::parse(&e.version).ok())
         .max()
         .map(|v| v.to_string());
@@ -54,7 +58,9 @@ fn resolve_source(args: &VersionsArgs, config: &Config) -> Result<String> {
         return Ok(src.clone());
     }
 
-    let name = args.template.as_deref()
+    let name = args
+        .template
+        .as_deref()
         .context("template name required when --source is not specified")?;
 
     if let Some(t) = config.templates.iter().find(|t| t.name == name) {
@@ -69,7 +75,7 @@ fn resolve_source(args: &VersionsArgs, config: &Config) -> Result<String> {
         .iter()
         .filter_map(|r| {
             cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch(&r.url, &auth_env, netrc_path).ok())
+                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
         })
         .collect();
 

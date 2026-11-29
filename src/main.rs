@@ -1,14 +1,15 @@
 mod auth;
-mod constants;
 mod cli;
 mod cmd;
 mod config;
+mod constants;
 mod diff;
 mod hooks;
 mod output;
 mod project;
 mod prompt;
 mod registry;
+mod safe_path;
 mod template;
 mod update;
 

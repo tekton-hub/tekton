@@ -1,15 +1,19 @@
 use std::collections::HashMap;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Input, Select};
 use regex::Regex;
 
 use crate::template::Variable;
 
+/// Resolves every variable from `overrides`, then by prompting. When not
+/// `interactive` (no terminal, or `--yes`), a missing variable takes its
+/// default, and one without a default is an error naming where to set it.
 pub fn collect(
     variables: &[Variable],
     overrides: &HashMap<String, String>,
+    interactive: bool,
 ) -> Result<HashMap<String, String>> {
     let mut values: HashMap<String, String> = overrides.clone();
     let theme = ColorfulTheme::default();
@@ -17,8 +21,18 @@ pub fn collect(
     for var in variables {
         if let Some(v) = overrides.get(&var.name) {
             validate_override(var, v)?;
-        } else {
+        } else if interactive {
             values.insert(var.name.clone(), prompt_variable(&theme, var)?);
+        } else {
+            let default = var.default.as_ref().with_context(|| {
+                format!(
+                    "variable '{}' has no default and cannot be asked for in non-interactive mode; \
+                     pass it with --var {}=<value> (init) or add it under [vars] in project.toml (update)",
+                    var.name, var.name
+                )
+            })?;
+            validate_override(var, default)?;
+            values.insert(var.name.clone(), default.clone());
         }
     }
 
@@ -111,10 +125,7 @@ fn validate_override(var: &Variable, value: &str) -> Result<()> {
         let re = Regex::new(pattern)
             .with_context(|| format!("invalid regex in variable '{}': {}", var.name, pattern))?;
         if !re.is_match(value) {
-            let msg = var
-                .validate_message
-                .as_deref()
-                .unwrap_or_else(|| pattern.as_str());
+            let msg = var.validate_message.as_deref().unwrap_or(pattern.as_str());
             bail!("invalid value '{}' for '{}': {}", value, var.name, msg);
         }
     }

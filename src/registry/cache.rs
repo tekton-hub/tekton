@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use super::types::Registry;
-use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_REGISTRIES_DIR};
+use crate::constants::{APP_NAME, CACHE_REGISTRIES_DIR, xdg_cache_dir};
 
 const FNV_OFFSET_BASIS: u64 = 14695981039346656037;
 const FNV_PRIME: u64 = 1099511628211;
@@ -41,7 +41,6 @@ pub fn save(url: &str, registry: &Registry) -> Result<()> {
 
     Ok(())
 }
-
 
 fn is_expired(ts_path: &PathBuf, ttl_seconds: u64) -> bool {
     let content = match std::fs::read_to_string(ts_path) {

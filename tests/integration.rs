@@ -146,9 +146,18 @@ fn init_creates_project_from_local_template() {
     let project_toml = dest.join("project.toml");
     assert!(project_toml.exists(), "project.toml not found");
     let project_content = fs::read_to_string(&project_toml).unwrap();
-    assert!(project_content.contains("go-service"), "template name missing from project.toml");
-    assert!(project_content.contains("1.0.0"), "version missing from project.toml");
-    assert!(project_content.contains("payment"), "var missing from project.toml");
+    assert!(
+        project_content.contains("go-service"),
+        "template name missing from project.toml"
+    );
+    assert!(
+        project_content.contains("1.0.0"),
+        "version missing from project.toml"
+    );
+    assert!(
+        project_content.contains("payment"),
+        "var missing from project.toml"
+    );
 }
 
 #[test]
@@ -217,5 +226,490 @@ fn update_applies_new_version() {
     assert!(
         makefile.contains("-v"),
         "Makefile not updated to 1.1.0 content: {makefile}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Regression tests for known defects. Each is `#[ignore]`d until the task that
+// fixes the defect lands and removes the attribute; run them with
+// `cargo test -- --ignored` to see the current failures.
+// ---------------------------------------------------------------------------
+
+const BASE_TEMPLATE_TOML: &str = r#"
+name = "go-service"
+description = "A Go service template"
+platform_files = ["Makefile"]
+
+[[variables]]
+name = "service_name"
+description = "Name of the service"
+default = "my-service"
+"#;
+
+/// Commits the given files on top of the repo and tags the commit with `version`.
+fn release(repo: &Path, version: &str, files: &[(&str, &str)]) {
+    for (rel, content) in files {
+        write(repo, rel, content);
+    }
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "-m", version]);
+    git(repo, &["tag", version]);
+}
+
+/// Runs tekton with an isolated cache and config. Stdin is closed, so no TTY is available.
+fn run_tekton(args: &[&str], cwd: &Path, cache: &Path) -> std::process::Output {
+    Command::new(tekton_bin())
+        .args(args)
+        .current_dir(cwd)
+        .env("XDG_CACHE_HOME", cache)
+        .env("XDG_CONFIG_HOME", cache.join("config"))
+        .output()
+        .expect("failed to run tekton")
+}
+
+fn assert_success(output: &std::process::Output, what: &str) {
+    assert!(
+        output.status.success(),
+        "{what} failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn init_project(repo: &Path, project: &Path, cache: &Path) {
+    let output = run_tekton(
+        &[
+            "init",
+            "go-service",
+            project.to_str().unwrap(),
+            "--source",
+            &source_url(repo),
+            "--var",
+            "service_name=payments",
+            "--no-hooks",
+        ],
+        project.parent().unwrap(),
+        cache,
+    );
+    assert_success(&output, "tekton init");
+}
+
+/// A path next to the test's temp dirs, i.e. outside any project; removed before use.
+fn outside_path(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("tekton-escape-{name}"));
+    let _ = fs::remove_dir_all(&path);
+    let _ = fs::remove_file(&path);
+    path
+}
+
+#[test]
+fn update_with_cold_cache_applies_changes() {
+    let repo = make_template_repo("cold-cache");
+    let project = tmp_dir("cold-cache-project");
+    init_project(&repo, &project, &isolated_cache("cold-cache-init"));
+    add_template_v110(&repo);
+
+    // A different machine (or CI) has never cached 1.0.0.
+    let output = run_tekton(
+        &["update", "--yes", "--no-hooks"],
+        &project,
+        &isolated_cache("cold-cache-update"),
+    );
+    assert_success(&output, "tekton update");
+
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-v"),
+        "1.1.0 Makefile change was skipped: {makefile}"
+    );
+}
+
+#[test]
+fn multi_step_update_without_tty_applies_all_versions() {
+    let repo = make_template_repo("multi-step");
+    let project = tmp_dir("multi-step-project");
+    let cache = isolated_cache("multi-step");
+    init_project(&repo, &project, &cache);
+    release(
+        &repo,
+        "1.1.0",
+        &[("files/Makefile", "build:\n\tgo build -v ./...")],
+    );
+    release(
+        &repo,
+        "1.2.0",
+        &[("files/Makefile", "build:\n\tgo build -v -race ./...")],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("-race"),
+        "Makefile not at 1.2.0: {makefile}"
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("1.2.0"),
+        "version not updated: {project_toml}"
+    );
+}
+
+#[test]
+fn update_rejects_platform_file_outside_project() {
+    let repo = make_template_repo("escape-platform");
+    let project = tmp_dir("escape-platform-project");
+    let cache = isolated_cache("escape-platform");
+    init_project(&repo, &project, &cache);
+
+    let escaped = outside_path("platform");
+    let escaped_name = escaped.file_name().unwrap().to_str().unwrap();
+    let template_toml = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        &format!(r#"platform_files = ["Makefile", "../{escaped_name}"]"#),
+    );
+    // `files/../<name>` is the repo root, so the template ships the escaping file there.
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            (escaped_name, "written outside the project"),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(
+        !escaped.exists(),
+        "update wrote outside the project: {}",
+        escaped.display()
+    );
+    assert!(
+        !output.status.success(),
+        "update must reject a platform file outside the project"
+    );
+}
+
+#[test]
+fn init_rejects_dynamic_path_outside_target() {
+    let repo = tmp_dir("repo-escape-dynamic");
+    git(&repo, &["init"]);
+    git(&repo, &["checkout", "-b", "main"]);
+    release(
+        &repo,
+        "1.0.0",
+        &[
+            ("template.toml", BASE_TEMPLATE_TOML),
+            ("files/{{ service_name }}/notes.txt", "hello"),
+        ],
+    );
+    let dest = tmp_dir("escape-dynamic-dest");
+    let escaped = outside_path("dynamic");
+    let escaped_name = escaped.file_name().unwrap().to_str().unwrap();
+
+    let output = run_tekton(
+        &[
+            "init",
+            "go-service",
+            dest.to_str().unwrap(),
+            "--source",
+            &source_url(&repo),
+            "--var",
+            &format!("service_name=../{escaped_name}"),
+            "--no-hooks",
+        ],
+        dest.parent().unwrap(),
+        &isolated_cache("escape-dynamic"),
+    );
+
+    assert!(
+        !escaped.exists(),
+        "init wrote outside the target: {}",
+        escaped.display()
+    );
+    assert!(
+        !output.status.success(),
+        "init must reject a path outside the target"
+    );
+}
+
+#[test]
+fn update_renders_variable_added_in_new_version() {
+    let repo = make_template_repo("new-var");
+    let project = tmp_dir("new-var-project");
+    let cache = isolated_cache("new-var");
+    init_project(&repo, &project, &cache);
+
+    let template_toml = format!(
+        "{BASE_TEMPLATE_TOML}\n[[variables]]\nname = \"port\"\ndescription = \"HTTP port\"\ndefault = \"8080\"\n"
+    );
+    fs::remove_file(repo.join("files/Makefile")).unwrap();
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            ("files/Makefile.j2", "run:\n\tPORT={{ port }} go run ./..."),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+    assert_success(&output, "tekton update");
+
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    assert!(
+        makefile.contains("PORT=8080"),
+        "new variable not rendered: {makefile}"
+    );
+}
+
+/// Updates 1.0.0 → 1.2.0 where 1.2.0 ships a failing hook in `hook_file`.
+/// Returns the recorded version and the resulting Makefile.
+fn update_with_failing_hook_in_last_step(name: &str, hook_file: &str) -> (String, String) {
+    let repo = make_template_repo(name);
+    let project = tmp_dir(&format!("{name}-project"));
+    let cache = isolated_cache(name);
+    init_project(&repo, &project, &cache);
+    release(
+        &repo,
+        "1.1.0",
+        &[("files/Makefile", "build:\n\tgo build -v ./...")],
+    );
+    release(
+        &repo,
+        "1.2.0",
+        &[
+            ("files/Makefile", "build:\n\tgo build -v -race ./..."),
+            (hook_file, "[[hooks]]\nname = \"fail\"\nexec = \"false\"\n"),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes"], &project, &cache);
+    assert!(
+        !output.status.success(),
+        "update must fail when a hook fails"
+    );
+
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    let version = project_toml
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .expect("version missing from project.toml")
+        .trim_matches('"')
+        .to_string();
+    let makefile = fs::read_to_string(project.join("Makefile")).unwrap();
+    (version, makefile)
+}
+
+#[test]
+fn failed_pre_update_hook_leaves_previous_step_recorded() {
+    let (version, makefile) =
+        update_with_failing_hook_in_last_step("failed-pre-hook", "pre-update-hooks.toml");
+
+    assert_eq!(version, "1.1.0");
+    assert!(
+        makefile.contains("-v") && !makefile.contains("-race"),
+        "Makefile must stay at 1.1.0: {makefile}"
+    );
+}
+
+#[test]
+fn failed_post_update_hook_records_applied_step() {
+    let (version, makefile) =
+        update_with_failing_hook_in_last_step("failed-post-hook", "post-update-hooks.toml");
+
+    assert_eq!(
+        version, "1.2.0",
+        "files of 1.2.0 were written, so it must be recorded"
+    );
+    assert!(
+        makefile.contains("-race"),
+        "Makefile must be at 1.2.0: {makefile}"
+    );
+}
+
+#[test]
+fn non_interactive_update_refuses_locally_modified_file() {
+    let repo = make_template_repo("conflict-yes");
+    let project = tmp_dir("conflict-yes-project");
+    let cache = isolated_cache("conflict-yes");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    let local_edit = "build:\n\tgo build -tags local ./...";
+    fs::write(project.join("Makefile"), local_edit).unwrap();
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(
+        !output.status.success(),
+        "a conflict must fail a non-interactive update"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Makefile"),
+        "error must name the file: {stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("Makefile")).unwrap(),
+        local_edit
+    );
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.0.0\""),
+        "version must not move: {project_toml}"
+    );
+}
+
+#[test]
+fn update_without_terminal_requires_yes() {
+    let repo = make_template_repo("needs-yes");
+    let project = tmp_dir("needs-yes-project");
+    let cache = isolated_cache("needs-yes");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+
+    let output = run_tekton(&["update", "--no-hooks"], &project, &cache);
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--yes"),
+        "error must suggest --yes: {stderr}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hook_exec_resolves_relative_to_template() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = tmp_dir("repo-hook-template-path");
+    git(&repo, &["init"]);
+    git(&repo, &["checkout", "-b", "main"]);
+    write(
+        &repo,
+        "hooks/generate.sh",
+        "#!/bin/sh\necho generated > generated.txt\n",
+    );
+    fs::set_permissions(
+        repo.join("hooks/generate.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    release(
+        &repo,
+        "1.0.0",
+        &[
+            ("template.toml", BASE_TEMPLATE_TOML),
+            ("files/Makefile", "build:"),
+            (
+                "post-init-hooks.toml",
+                "[[hooks]]\nname = \"generate\"\nexec = \"hooks/generate.sh\"\n",
+            ),
+        ],
+    );
+    let dest = tmp_dir("hook-template-path-dest");
+
+    let output = run_tekton(
+        &[
+            "init",
+            "go-service",
+            dest.to_str().unwrap(),
+            "--source",
+            &source_url(&repo),
+        ],
+        dest.parent().unwrap(),
+        &isolated_cache("hook-template-path"),
+    );
+
+    assert_success(&output, "tekton init");
+    assert!(
+        dest.join("generated.txt").exists(),
+        "hook script from the template directory did not run in the project"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn update_refuses_template_file_behind_symlinked_directory() {
+    let repo = make_template_repo("symlinked-dir");
+    let project = tmp_dir("symlinked-dir-project");
+    let cache = isolated_cache("symlinked-dir");
+    init_project(&repo, &project, &cache);
+
+    let secret_dir = outside_path("secret-dir");
+    fs::create_dir_all(&secret_dir).unwrap();
+    fs::write(secret_dir.join("id_ed25519"), "PRIVATE KEY").unwrap();
+    std::os::unix::fs::symlink(&secret_dir, repo.join("files/keys")).unwrap();
+    let template_toml = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", "keys/id_ed25519"]"#,
+    );
+    release(&repo, "1.1.0", &[("template.toml", &template_toml)]);
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(!output.status.success(), "update must refuse the symlink");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("symlink"), "unexpected failure: {stderr}");
+    assert!(
+        !project.join("keys/id_ed25519").exists(),
+        "host file was copied into the project"
+    );
+    fs::remove_dir_all(&secret_dir).unwrap();
+}
+
+#[test]
+fn rerun_after_interrupted_step_treats_written_files_as_applied() {
+    let repo = make_template_repo("rerun");
+    let project = tmp_dir("rerun-project");
+    let cache = isolated_cache("rerun");
+    init_project(&repo, &project, &cache);
+    add_template_v110(&repo);
+    // Simulate a step that wrote its files but died before recording 1.1.0.
+    fs::write(project.join("Makefile"), "build:\n\tgo build -v ./...").unwrap();
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert_success(&output, "re-run of interrupted update");
+    let project_toml = fs::read_to_string(project.join("project.toml")).unwrap();
+    assert!(
+        project_toml.contains("version = \"1.1.0\""),
+        "{project_toml}"
+    );
+}
+
+#[test]
+fn update_refuses_platform_file_inside_git_dir() {
+    let repo = make_template_repo("git-dir");
+    let project = tmp_dir("git-dir-project");
+    let cache = isolated_cache("git-dir");
+    init_project(&repo, &project, &cache);
+    git(&project, &["init", "-q"]);
+
+    let template_toml = BASE_TEMPLATE_TOML.replace(
+        r#"platform_files = ["Makefile"]"#,
+        r#"platform_files = ["Makefile", ".git/hooks/pre-commit"]"#,
+    );
+    release(
+        &repo,
+        "1.1.0",
+        &[
+            ("template.toml", &template_toml),
+            ("files/.git/hooks/pre-commit", "#!/bin/sh\necho pwned\n"),
+        ],
+    );
+
+    let output = run_tekton(&["update", "--yes", "--no-hooks"], &project, &cache);
+
+    assert!(
+        !output.status.success(),
+        "update must refuse a path into .git"
+    );
+    assert!(
+        !project.join(".git/hooks/pre-commit").exists(),
+        "template planted a git hook"
     );
 }

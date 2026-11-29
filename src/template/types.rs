@@ -55,7 +55,9 @@ impl GitSource {
         let rest = normalized.strip_prefix(GIT_SOURCE_PREFIX)?;
         // strip any query string — monorepo paths no longer supported
         let repo_url = rest.split_once('?').map(|(u, _)| u).unwrap_or(rest);
-        Some(GitSource { repo_url: repo_url.to_string() })
+        Some(GitSource {
+            repo_url: repo_url.to_string(),
+        })
     }
 }
 
@@ -91,10 +93,8 @@ mod tests {
 
     #[test]
     fn strips_query_string() {
-        let s = GitSource::parse(
-            "git+https://github.com/company/templates.git?path=go-service",
-        )
-        .unwrap();
+        let s = GitSource::parse("git+https://github.com/company/templates.git?path=go-service")
+            .unwrap();
         assert_eq!(s.repo_url, "https://github.com/company/templates.git");
     }
 

@@ -1,7 +1,8 @@
 [package]
 name = "tekton-cli"
-version = "0.1.0"
+version = "1.0.1"
 edition = "2024"
+rust-version = "1.88"
 
 description = "Create projects from versioned git-hosted templates and keep them up to date"
 keywords = ["scaffolding", "templates", "codegen", "command-line"]
@@ -31,7 +32,6 @@ semver = { version = "1", features = ["serde"] }
 dirs = "6"
 owo-colors = "4"
 anyhow = "1"
-thiserror = "2"
 regex = "1"
 base64 = "0.22"
 url = "2"

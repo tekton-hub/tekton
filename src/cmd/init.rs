@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -12,7 +13,8 @@ use crate::output;
 use crate::project;
 use crate::prompt;
 use crate::registry::{cache, fetch, merge};
-use crate::template::{self, copy, render, GitSource, Source, TemplateMeta};
+use crate::safe_path;
+use crate::template::{self, GitSource, Source, TemplateMeta, copy, render};
 
 pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     // When --source is given, a single positional arg is the target directory, not a template
@@ -21,22 +23,29 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
     let directory = directory.as_path();
 
     let source_url = resolve_source(args, config)?;
-    let source = Source::parse(&source_url)
-        .with_context(|| format!("invalid source: {source_url}"))?;
+    let source =
+        Source::parse(&source_url).with_context(|| format!("invalid source: {source_url}"))?;
 
     let (final_dir, meta, template_name, version) = match source {
         Source::Local(ref path) => {
-            let path = path.canonicalize()
+            let path = path
+                .canonicalize()
                 .with_context(|| format!("local template not found: {}", path.display()))?;
             let meta = load_meta(&path)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
+            safe_path::template_name(&name)?;
             (path, meta, name, "local".to_string())
         }
         Source::Git(ref git_source) => {
             let version = resolve_version(git_source, args.version.as_deref())?;
-            let template_dir = template::source::fetch_version(git_source, &temp_cache_name(git_source, &version), &version)?;
+            let template_dir = template::source::fetch_version(
+                git_source,
+                &temp_cache_name(git_source, &version),
+                &version,
+            )?;
             let meta = load_meta(&template_dir)?;
             let name = name_override.as_deref().unwrap_or(&meta.name).to_string();
+            safe_path::template_name(&name)?;
             let final_dir = ensure_cached_under_name(&template_dir, &name, &version)?;
             (final_dir, meta, name, version.to_string())
         }
@@ -46,11 +55,12 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 
     if config.hooks_enabled && !args.no_hooks {
         let pre_hooks = hooks::pre_init(&final_dir)?;
-        hooks::run_all(&pre_hooks, directory, &Default::default())?;
+        hooks::run_all(&pre_hooks, &final_dir, directory, &Default::default())?;
     }
 
     let overrides = args.vars_map();
-    let vars = prompt::collect_variables(&meta.variables, &overrides)?;
+    let vars =
+        prompt::collect_variables(&meta.variables, &overrides, std::io::stdin().is_terminal())?;
 
     render::render_dir(&final_dir, directory, &vars, &meta.template_mode)?;
 
@@ -68,7 +78,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 
     if config.hooks_enabled && !args.no_hooks {
         let post_hooks = hooks::post_init(&final_dir)?;
-        hooks::run_all(&post_hooks, directory, &vars)?;
+        hooks::run_all(&post_hooks, &final_dir, directory, &vars)?;
     }
 
     output::success(&format!(
@@ -87,13 +97,12 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 fn resolve_directory_and_name(args: &InitArgs) -> (std::path::PathBuf, Option<String>) {
     let default_dir = std::path::PathBuf::from(".");
 
-    if args.source.is_some() && args.directory.is_none() {
-        if let Some(t) = &args.template {
-            let p = std::path::Path::new(t);
-            if p.is_absolute() || t.starts_with("./") || t.starts_with("../") {
-                return (p.to_path_buf(), None);
-            }
-        }
+    if args.source.is_some()
+        && args.directory.is_none()
+        && let Some(t) = &args.template
+        && (std::path::Path::new(t).is_absolute() || t.starts_with("./") || t.starts_with("../"))
+    {
+        return (std::path::PathBuf::from(t), None);
     }
 
     let dir = args.directory.clone().unwrap_or(default_dir);
@@ -105,9 +114,10 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         return Ok(src.clone());
     }
 
-    let name = args.template.as_deref().with_context(|| {
-        "template name required when --source is not specified"
-    })?;
+    let name = args
+        .template
+        .as_deref()
+        .with_context(|| "template name required when --source is not specified")?;
 
     if let Some(t) = config.templates.iter().find(|t| t.name == name) {
         return Ok(t.source.clone());
@@ -121,7 +131,7 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         .iter()
         .filter_map(|r| {
             cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch(&r.url, &auth_env, netrc_path).ok())
+                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
         })
         .collect();
 
@@ -138,10 +148,15 @@ fn resolve_version(source: &GitSource, requested: Option<&str>) -> Result<Versio
     let versions = template::source::available_versions(source)?;
     if let Some(v) = requested {
         let parsed = Version::parse(v).with_context(|| format!("invalid version: {v}"))?;
-        versions.into_iter().find(|ver| ver == &parsed)
+        versions
+            .into_iter()
+            .find(|ver| ver == &parsed)
             .with_context(|| format!("version {v} not found"))
     } else {
-        versions.into_iter().last().context("no versions found for template")
+        versions
+            .into_iter()
+            .last()
+            .context("no versions found for template")
     }
 }
 
@@ -167,7 +182,7 @@ fn ensure_cached_under_name(
     name: &str,
     version: &Version,
 ) -> Result<std::path::PathBuf> {
-    use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR};
+    use crate::constants::{APP_NAME, CACHE_TEMPLATES_DIR, xdg_cache_dir};
 
     let target = xdg_cache_dir()
         .join(APP_NAME)
@@ -208,4 +223,3 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     }
     Ok(())
 }
-

@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use minijinja::Environment;
 
 use super::types::TemplateMode;
 use crate::constants::{FILES_DIR, JINJA_ALT_EXT, JINJA_EXT};
+use crate::safe_path;
 
 pub fn render_dir(
     src: &Path,
@@ -17,6 +18,7 @@ pub fn render_dir(
     if !files_dir.exists() {
         return Ok(());
     }
+    safe_path::ensure_no_symlink(src, Path::new(FILES_DIR))?;
 
     walk_and_render(&files_dir, &files_dir, dst, vars, mode)
 }
@@ -28,13 +30,23 @@ fn walk_and_render(
     vars: &HashMap<String, String>,
     mode: &TemplateMode,
 ) -> Result<()> {
-    for entry in std::fs::read_dir(current).with_context(|| {
-        format!("failed to read directory: {}", current.display())
-    })? {
+    for entry in std::fs::read_dir(current)
+        .with_context(|| format!("failed to read directory: {}", current.display()))?
+    {
         let entry = entry?;
         let path = entry.path();
+        let file_type = entry.file_type()?;
 
-        if path.is_dir() {
+        // A symlink could point outside the template (leaking host files into the
+        // project) or back at an ancestor (infinite recursion).
+        if file_type.is_symlink() {
+            bail!(
+                "symlinks are not supported in templates: {}",
+                path.display()
+            );
+        }
+
+        if file_type.is_dir() {
             walk_and_render(root, &path, dst_root, vars, mode)?;
         } else {
             render_file(root, &path, dst_root, vars, mode)?;
@@ -61,6 +73,13 @@ fn render_file(
 
     let dst_relative = render_path(&dst_relative, vars)
         .with_context(|| format!("failed to render path: {}", dst_relative.display()))?;
+    let dst_relative = safe_path::relative(&dst_relative).with_context(|| {
+        format!(
+            "unsafe destination for template file: {}",
+            relative.display()
+        )
+    })?;
+    safe_path::ensure_no_symlink(dst_root, &dst_relative)?;
 
     let dst_file = dst_root.join(&dst_relative);
 
@@ -69,11 +88,8 @@ fn render_file(
             .with_context(|| format!("failed to create directory: {}", parent.display()))?;
     }
 
-    if is_template || matches!(mode, TemplateMode::All) {
-        let content = std::fs::read_to_string(src_file)
-            .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
-        let rendered = apply_template(&content, vars)
-            .with_context(|| format!("failed to render: {}", src_file.display()))?;
+    if is_rendered(src_file, mode) {
+        let rendered = render_file_content(src_file, vars)?;
         std::fs::write(&dst_file, rendered)
             .with_context(|| format!("failed to write: {}", dst_file.display()))?;
     } else {
@@ -92,7 +108,8 @@ fn render_path(path: &Path, vars: &HashMap<String, String>) -> Result<std::path:
 
 fn apply_template(content: &str, vars: &HashMap<String, String>) -> Result<String> {
     let mut env = Environment::new();
-    env.add_template("t", content).context("invalid template syntax")?;
+    env.add_template("t", content)
+        .context("invalid template syntax")?;
     let tmpl = env.get_template("t").unwrap();
     tmpl.render(vars).context("template rendering failed")
 }
@@ -110,4 +127,20 @@ fn strip_template_extension(path: &Path) -> std::path::PathBuf {
         Some(parent) if parent != Path::new("") => parent.join(stem),
         _ => Path::new(stem).to_path_buf(),
     }
+}
+
+/// Whether `src_file` goes through Jinja rather than being copied verbatim.
+/// This is the single rule shared by `init` and by update diffs, so both see
+/// the same bytes for the same template file.
+pub fn is_rendered(src_file: &Path, mode: &TemplateMode) -> bool {
+    is_template_file(src_file) || matches!(mode, TemplateMode::All)
+}
+
+/// Renders a template file; any read or render error is fatal rather than
+/// silently falling back to the raw template source.
+pub fn render_file_content(src_file: &Path, vars: &HashMap<String, String>) -> Result<String> {
+    let content = std::fs::read_to_string(src_file)
+        .with_context(|| format!("failed to read template file: {}", src_file.display()))?;
+    apply_template(&content, vars)
+        .with_context(|| format!("failed to render: {}", src_file.display()))
 }

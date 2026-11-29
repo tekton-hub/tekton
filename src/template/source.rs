@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use semver::Version;
 
 use super::types::GitSource;
-use crate::constants::{xdg_cache_dir, APP_NAME, CACHE_TEMPLATES_DIR, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH, GIT_TAG_PEELING_SUFFIX};
+use crate::constants::{
+    APP_NAME, CACHE_TEMPLATES_DIR, ENV_GIT_TERMINAL_PROMPT, GIT_CLONE_DEPTH,
+    GIT_TAG_PEELING_SUFFIX, xdg_cache_dir,
+};
 use crate::registry::version_cache::VersionEntry;
 
 pub fn available_versions(source: &GitSource) -> Result<Vec<Version>> {
@@ -20,7 +23,10 @@ pub fn available_versions(source: &GitSource) -> Result<Vec<Version>> {
     Ok(versions)
 }
 
-pub fn fetch_versions_with_dates(source: &GitSource, cache_name: &str) -> Result<Vec<VersionEntry>> {
+pub fn fetch_versions_with_dates(
+    source: &GitSource,
+    cache_name: &str,
+) -> Result<Vec<VersionEntry>> {
     let bare_dir = bare_clone_dir(cache_name);
     if bare_dir.exists() {
         std::fs::remove_dir_all(&bare_dir).ok();
@@ -28,7 +34,12 @@ pub fn fetch_versions_with_dates(source: &GitSource, cache_name: &str) -> Result
 
     crate::output::progress(&format!("Fetching version history for {cache_name} ..."));
     let status = Command::new("git")
-        .args(["clone", "--bare", &source.repo_url, bare_dir.to_str().unwrap_or_default()])
+        .args([
+            "clone",
+            "--bare",
+            &source.repo_url,
+            bare_dir.to_str().unwrap_or_default(),
+        ])
         .env(ENV_GIT_TERMINAL_PROMPT, "0")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -42,7 +53,8 @@ pub fn fetch_versions_with_dates(source: &GitSource, cache_name: &str) -> Result
 
     let refs_output = Command::new("git")
         .args([
-            "-C", bare_dir.to_str().unwrap_or_default(),
+            "-C",
+            bare_dir.to_str().unwrap_or_default(),
             "for-each-ref",
             "--format=%(refname:short) %(creatordate:short)",
             "refs/tags/",
@@ -56,7 +68,11 @@ pub fn fetch_versions_with_dates(source: &GitSource, cache_name: &str) -> Result
     Ok(parse_entries_with_dates(&stdout))
 }
 
-pub fn fetch_version(source: &GitSource, template_name: &str, version: &Version) -> Result<PathBuf> {
+pub fn fetch_version(
+    source: &GitSource,
+    template_name: &str,
+    version: &Version,
+) -> Result<PathBuf> {
     let cache = cached_path(template_name, version);
 
     if cache.exists() {
@@ -100,7 +116,10 @@ fn parse_entries_with_dates(stdout: &str) -> Vec<VersionEntry> {
 
     entries
         .into_iter()
-        .map(|(v, date)| VersionEntry { version: v.to_string(), date })
+        .map(|(v, date)| VersionEntry {
+            version: v.to_string(),
+            date,
+        })
         .collect()
 }
 
@@ -156,8 +175,11 @@ fn clone_at_tag(repo_url: &str, version: &Version, dest: &Path) -> Result<()> {
 fn try_clone(repo_url: &str, tag: &str, dest: &Path) -> Result<()> {
     let status = Command::new("git")
         .args([
-            "clone", "--depth", GIT_CLONE_DEPTH,
-            "--branch", tag,
+            "clone",
+            "--depth",
+            GIT_CLONE_DEPTH,
+            "--branch",
+            tag,
             repo_url,
             dest.to_str().unwrap_or_default(),
         ])
@@ -193,5 +215,7 @@ fn tempdir(template_name: &str, version: &Version) -> PathBuf {
         .unwrap_or_default()
         .subsec_nanos();
     let pid = std::process::id();
-    std::env::temp_dir().join(format!("{APP_NAME}-{template_name}-{version}-{pid}-{nonce}"))
+    std::env::temp_dir().join(format!(
+        "{APP_NAME}-{template_name}-{version}-{pid}-{nonce}"
+    ))
 }
