@@ -115,9 +115,15 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
         let step_dir = cache_root.join(template_name).join(version.to_string());
 
         if hooks_enabled {
-            hooks::run_all(&hooks::pre_update(&step_dir)?, &project_dir, &vars).with_context(
-                || format!("pre-update hook for {version} failed; project left at {previous}"),
-            )?;
+            hooks::run_all(
+                &hooks::pre_update(&step_dir)?,
+                &step_dir,
+                &project_dir,
+                &vars,
+            )
+            .with_context(|| {
+                format!("pre-update hook for {version} failed; project left at {previous}")
+            })?;
         }
 
         let step = build_step(&inputs, previous, version)?;
@@ -130,9 +136,15 @@ pub fn run(args: &UpdateArgs, config: &Config) -> Result<()> {
 
         output::show_migration(&step_dir);
         if hooks_enabled {
-            hooks::run_all(&hooks::post_update(&step_dir)?, &project_dir, &vars).with_context(
-                || format!("post-update hook failed; {version} files are already applied"),
-            )?;
+            hooks::run_all(
+                &hooks::post_update(&step_dir)?,
+                &step_dir,
+                &project_dir,
+                &vars,
+            )
+            .with_context(|| {
+                format!("post-update hook failed; {version} files are already applied")
+            })?;
         }
         previous = version;
     }

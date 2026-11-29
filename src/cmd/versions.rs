@@ -75,7 +75,7 @@ fn resolve_source(args: &VersionsArgs, config: &Config) -> Result<String> {
         .iter()
         .filter_map(|r| {
             cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch(&r.url, &auth_env, netrc_path).ok())
+                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
         })
         .collect();
 

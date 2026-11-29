@@ -579,3 +579,54 @@ fn update_without_terminal_requires_yes() {
         "error must suggest --yes: {stderr}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn hook_exec_resolves_relative_to_template() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = tmp_dir("repo-hook-template-path");
+    git(&repo, &["init"]);
+    git(&repo, &["checkout", "-b", "main"]);
+    write(
+        &repo,
+        "hooks/generate.sh",
+        "#!/bin/sh\necho generated > generated.txt\n",
+    );
+    fs::set_permissions(
+        repo.join("hooks/generate.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    release(
+        &repo,
+        "1.0.0",
+        &[
+            ("template.toml", BASE_TEMPLATE_TOML),
+            ("files/Makefile", "build:"),
+            (
+                "post-init-hooks.toml",
+                "[[hooks]]\nname = \"generate\"\nexec = \"hooks/generate.sh\"\n",
+            ),
+        ],
+    );
+    let dest = tmp_dir("hook-template-path-dest");
+
+    let output = run_tekton(
+        &[
+            "init",
+            "go-service",
+            dest.to_str().unwrap(),
+            "--source",
+            &source_url(&repo),
+        ],
+        dest.parent().unwrap(),
+        &isolated_cache("hook-template-path"),
+    );
+
+    assert_success(&output, "tekton init");
+    assert!(
+        dest.join("generated.txt").exists(),
+        "hook script from the template directory did not run in the project"
+    );
+}

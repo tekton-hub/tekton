@@ -52,7 +52,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 
     if config.hooks_enabled && !args.no_hooks {
         let pre_hooks = hooks::pre_init(&final_dir)?;
-        hooks::run_all(&pre_hooks, directory, &Default::default())?;
+        hooks::run_all(&pre_hooks, &final_dir, directory, &Default::default())?;
     }
 
     let overrides = args.vars_map();
@@ -75,7 +75,7 @@ pub fn run(args: &InitArgs, config: &Config) -> Result<()> {
 
     if config.hooks_enabled && !args.no_hooks {
         let post_hooks = hooks::post_init(&final_dir)?;
-        hooks::run_all(&post_hooks, directory, &vars)?;
+        hooks::run_all(&post_hooks, &final_dir, directory, &vars)?;
     }
 
     output::success(&format!(
@@ -128,7 +128,7 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         .iter()
         .filter_map(|r| {
             cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch(&r.url, &auth_env, netrc_path).ok())
+                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
         })
         .collect();
 
