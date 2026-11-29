@@ -80,6 +80,24 @@ fn token_for<'a>(url: &str, auth_env: &'a auth::AuthEnv) -> Option<&'a str> {
     }
 }
 
+/// A registry from the cache while it is fresh, otherwise fetched and cached
+/// for the next run. A failing fetch is reported and skipped.
+pub fn cached_or_fetch(
+    url: &str,
+    ttl_seconds: u64,
+    auth_env: &auth::AuthEnv,
+    netrc_path: Option<&str>,
+) -> Option<Registry> {
+    if let Some(registry) = super::cache::load(url, ttl_seconds) {
+        return Some(registry);
+    }
+    let registry = fetch_or_warn(url, auth_env, netrc_path)?;
+    if let Err(e) = super::cache::save(url, &registry) {
+        crate::output::warning(&format!("failed to cache registry {url}: {e:#}"));
+    }
+    Some(registry)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

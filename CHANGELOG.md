@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - `TEKTON_TOKEN_HOST` restricts `TEKTON_TOKEN` to one registry host
 
 ### Bugfixes
+- `tekton init` and `tekton versions` now cache registries they fetch, so `cache_ttl_seconds` is honored instead of fetching on every run
 - `tekton diff` on a project created from a local template no longer fails with "invalid source"
 - The conflict prompt says "delete" when the template removed a file you changed, and keeps the file on Enter
 - `tekton versions --source` without a name no longer shows another source's cached versions, and concurrent runs no longer delete each other's temporary clones

@@ -5,7 +5,7 @@ use semver::Version;
 use crate::auth;
 use crate::cli::VersionsArgs;
 use crate::config::Config;
-use crate::registry::{cache, fetch, merge, version_cache};
+use crate::registry::{fetch, merge, version_cache};
 use crate::template::cache as template_cache;
 use crate::template::{GitSource, source::fetch_versions_with_dates};
 
@@ -83,8 +83,7 @@ fn resolve_source(args: &VersionsArgs, config: &Config) -> Result<String> {
         .registries
         .iter()
         .filter_map(|r| {
-            cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
+            fetch::cached_or_fetch(&r.url, config.cache_ttl_seconds, &auth_env, netrc_path)
         })
         .collect();
 

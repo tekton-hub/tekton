@@ -12,7 +12,7 @@ use crate::hooks;
 use crate::output;
 use crate::project;
 use crate::prompt;
-use crate::registry::{cache, fetch, merge};
+use crate::registry::{fetch, merge};
 use crate::safe_path;
 use crate::template::{self, GitSource, Source, TemplateMeta, copy, render};
 
@@ -146,8 +146,7 @@ fn resolve_source(args: &InitArgs, config: &Config) -> Result<String> {
         .registries
         .iter()
         .filter_map(|r| {
-            cache::load(&r.url, config.cache_ttl_seconds)
-                .or_else(|| fetch::fetch_or_warn(&r.url, &auth_env, netrc_path))
+            fetch::cached_or_fetch(&r.url, config.cache_ttl_seconds, &auth_env, netrc_path)
         })
         .collect();
 
