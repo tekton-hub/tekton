@@ -17,7 +17,7 @@ _For any bug fixes_
 _Security vulnerabilities improvements_
 
 ### Build/Testing/Packaging
-_All changes related to github actions, packages_
+- Bump `actions/checkout` to v5 (Node 24)
 
 ### Other
 _Other cases_
