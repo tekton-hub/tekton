@@ -6,21 +6,30 @@ All notable changes to this project will be documented in this file.
 ## [unreleased](https://github.com/tekton-hub/tekton/compare/v1.0.0...HEAD) - XXXX-XX-XX
 
 ### Changes
-_Changes of existing functionality_
-
-### New Features
+- `tekton update --yes`, or an update without a terminal, never prompts: new variables take their default, and a locally modified platform file stops the update before that version is written
+- `tekton update` without a terminal and without `--yes` refuses to start instead of failing on the confirmation prompt
+- `tekton init` without a terminal uses variable defaults instead of failing
+- Symlinks are no longer supported inside templates
+- Require Rust 1.88 to build (`rust-version` is now declared)
 
 ### Bugfixes
-_For any bug fixes_
+- Fix `tekton update` silently skipping all changes and still bumping the version when the current template version was not in the local cache (another machine, CI)
+- Fix multi-step updates flagging untouched files as locally modified
+- Record each applied version in `project.toml` immediately, so an interrupted update leaves the project consistent and can be re-run
+- Fix variables added in a new template version rendering as empty
+- Render platform files during update exactly as `init` does: respect `template_mode`, fail on template errors instead of writing raw template source, and compare contents as bytes
+- Never overwrite a local platform file that cannot be read
+- Accept the documented `version` field in registry entries, and report failing registries instead of hiding their templates
+- Resolve relative hook `exec` paths against the template directory, as documented
 
 ### Security
-_Security vulnerabilities improvements_
+- Refuse template paths that leave the project: `..` or absolute `platform_files` entries, dynamic paths rendered from variables, and template names
+- Refuse to read or write through symlinks, which could copy host files into the project or write outside it
+- Send registry credentials only over https
 
 ### Build/Testing/Packaging
-_All changes related to github actions, packages_
-
-### Other
-_Other cases_
+- Gate CI on `cargo fmt --check`, `cargo clippy -D warnings` and the declared minimum Rust version
+- Add end-to-end tests for cold-cache, multi-step, non-interactive and interrupted updates and for path confinement
 
 ---
 
