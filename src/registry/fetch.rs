@@ -35,7 +35,7 @@ fn download(url: &str, auth_env: &auth::AuthEnv, netrc_path: Option<&str>) -> Re
                 "not sending credentials to {url}: registry authentication requires https"
             ));
         }
-    } else if let Some(token) = &auth_env.token {
+    } else if let Some(token) = token_for(url, auth_env) {
         request = request.header("Authorization", &format!("Bearer {token}"));
     } else if let Some(cred) = credential_for(url, auth_env, netrc_path) {
         let encoded = base64_basic(&cred.login, &cred.password);
@@ -69,4 +69,44 @@ fn base64_basic(login: &str, password: &str) -> String {
 
 fn is_https(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|url| url.scheme() == "https")
+}
+
+/// `TEKTON_TOKEN`, unless `TEKTON_TOKEN_HOST` restricts it to another host.
+fn token_for<'a>(url: &str, auth_env: &'a auth::AuthEnv) -> Option<&'a str> {
+    let token = auth_env.token.as_deref()?;
+    match &auth_env.token_host {
+        Some(host) => (hostname_from_url(url).as_deref() == Some(host.as_str())).then_some(token),
+        None => Some(token),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn auth_env(token_host: Option<&str>) -> auth::AuthEnv {
+        auth::AuthEnv {
+            token: Some("secret".to_string()),
+            token_host: token_host.map(str::to_string),
+            netrc_path: None,
+        }
+    }
+
+    #[test]
+    fn token_goes_to_every_registry_without_token_host() {
+        assert_eq!(
+            token_for("https://any.example/r.toml", &auth_env(None)),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn token_host_restricts_the_token_to_one_host() {
+        let env = auth_env(Some("registry.corp"));
+        assert_eq!(
+            token_for("https://registry.corp/r.toml", &env),
+            Some("secret")
+        );
+        assert_eq!(token_for("https://public.example/r.toml", &env), None);
+    }
 }
