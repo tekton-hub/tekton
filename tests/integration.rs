@@ -303,7 +303,6 @@ fn outside_path(name: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "B1: update skips changes when the current version is not cached"]
 fn update_with_cold_cache_applies_changes() {
     let repo = make_template_repo("cold-cache");
     let project = tmp_dir("cold-cache-project");

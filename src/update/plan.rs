@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use semver::Version;
 
 use crate::constants::MIGRATION_MD;
@@ -44,11 +44,12 @@ pub fn build(
             .join(template_name)
             .join(version.to_string());
 
-        let file_diffs = if old_dir.exists() {
-            compute(&old_dir, &new_dir, project_dir, platform_files, vars)?
-        } else {
-            vec![]
-        };
+        ensure!(
+            old_dir.exists(),
+            "template {template_name} {previous_version} is missing from the cache: {}",
+            old_dir.display()
+        );
+        let file_diffs = compute(&old_dir, &new_dir, project_dir, platform_files, vars)?;
 
         let has_migration = new_dir.join(MIGRATION_MD).exists();
 

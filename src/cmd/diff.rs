@@ -40,6 +40,8 @@ pub fn run() -> Result<i32> {
 
     let steps = versions_between(&source_url, &current, &latest)?;
 
+    // The current version is the 3-way base; it may be missing from a cold cache.
+    source::fetch_version(&source_url, template_name, &current)?;
     for version in &steps {
         source::fetch_version(&source_url, template_name, version)?;
     }
